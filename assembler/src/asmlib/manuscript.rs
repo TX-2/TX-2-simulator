@@ -548,8 +548,12 @@ impl MacroDefinition {
             Vec::with_capacity(self.body.instruction_count());
         for body_line in self.body.parsed_body_lines() {
             match body_line {
-                MacroBodyLine::Expansion(_macro_invocation) => {
-                    unimplemented!("recursive macros are not yet supported")
+                MacroBodyLine::Expansion(macro_invocation) => {
+                    let outer_name: &SymbolName = &self.name;
+                    let inner_name: &SymbolName = macro_invocation.defining_macro();
+                    unimplemented!(
+                        "recursive macros are not yet supported: definition of macro {outer_name} contains a call to the macro {inner_name}"
+                    )
                 }
                 MacroBodyLine::Instruction(tagged_program_instruction) => {
                     if let Some(name) = tagged_program_instruction.standalone_symbol()
@@ -660,6 +664,10 @@ impl MacroInvocation {
     ) -> InstructionSequence {
         self.macro_def
             .substitute_macro_parameters(&self.param_values, macros)
+    }
+
+    fn defining_macro(&self) -> &SymbolName {
+        &self.macro_def.name
     }
 }
 
