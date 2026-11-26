@@ -682,6 +682,16 @@ where
     .labelled("instruction hold bit")
 }
 
+fn maybe_defer<'a, I>() -> impl Parser<'a, I, Option<Span>, ExtraWithoutContext<'a>> + Clone
+where
+    I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
+{
+    just(Tok::Asterisk(Script::Normal))
+        .map_with(|_, extra| extra.span())
+        .or_not()
+        .labelled("deferred-address indicator")
+}
+
 pub(crate) struct Grammar<'src, 'parser, I>
 where
     I: Input<'src, Token = Tok, Span = Span> + ValueInput<'src>,

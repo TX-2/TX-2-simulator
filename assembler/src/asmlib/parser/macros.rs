@@ -23,8 +23,8 @@ use super::{
         symbol::SymbolName,
     },
     ExtraWithoutContext, Grammar, HoldBit, MacroBody, Metacommand, Mi, MyError, MyErrorVec, Span,
-    arithmetic_expression_in_any_script_allowing_spaces, end_of_line, grammar, lexer, maybe_hold,
-    named_metacommand, named_symbol,
+    arithmetic_expression_in_any_script_allowing_spaces, end_of_line, grammar, lexer, maybe_defer,
+    maybe_hold, named_metacommand, named_symbol,
     symex::{self, SymexSyllableRule},
     tokenize, tokenize_and_parse_with,
 };
@@ -532,16 +532,27 @@ where
     fn default() -> Self {
         Self {
             expr_parser: maybe_hold()
+                .then(maybe_defer())
                 .then(arithmetic_expression_in_any_script_allowing_spaces())
+                .then(maybe_defer())
                 .or_not()
                 .map_with(|got, extra| match got {
-                    Some((None, (span, script, expr))) => {
-                        (span, Some(MacroParameterValue::Value(script, expr)))
+                    Some((((maybe_hold, leading_defer), (span, script, expr)), trailing_defer)) => {
+                        let holdbit = maybe_hold.unwrap_or(HoldBit::Unspecified);
+                        let defer_span = leading_defer.or(trailing_defer);
+                        if holdbit == HoldBit::Unspecified && defer_span.is_none() {
+                            (span, Some(MacroParameterValue::Value(script, expr)))
+                        } else {
+                            (
+                                extra.span(),
+                                Some(MacroParameterValue::Fragments {
+                                    holdbit,
+                                    defer_span,
+                                    fragments: vec![(script, expr)],
+                                }),
+                            )
+                        }
                     }
-                    Some((Some(hold), (_, script, expr))) => (
-                        extra.span(),
-                        Some(MacroParameterValue::HeldValue(hold, script, expr)),
-                    ),
                     None => (extra.span(), None),
                 })
                 .boxed(),
@@ -549,6 +560,8 @@ where
         }
     }
 }
+
+struct MacroArgValue(HoldBit, Option<Span>, Vec<(Script, ArithmeticExpression)>);
 
 impl<'src, I> ExtParser<'src, I, MacroInvocation, ExtraWithoutContext<'src>>
     for MacroInvocationParser<'src, I>
@@ -562,6 +575,8 @@ where
         MacroInvocation,
         <Full<Rich<'src, Tok>, State<'src>, ()> as ParserExtra<'src, I>>::Error,
     > {
+        const NO_FRAGMENTS: [(Script, ArithmeticExpression); 0] = [];
+
         let before = inp.cursor();
         let macro_def: MacroDefinition = inp.parse(&self.defined_macro_name_parser)?;
         let param_defs: Vec<MacroParameter> = match macro_def.params {
@@ -649,33 +664,45 @@ where
                             _,
                             Some(
                                 value @ (MacroParameterValue::Value(_, _)
-                                | MacroParameterValue::HeldValue(_, _, _)),
+                                | MacroParameterValue::Fragments { .. }),
                             ),
                         ) => {
-                            let (argument_holdbit, script, expr) = match value {
+                            let (argument_holdbit, argument_defer_span, script, expr) = match value
+                            {
                                 MacroParameterValue::Value(script, expr) => {
-                                    (HoldBit::Unspecified, script, expr)
+                                    (HoldBit::Unspecified, None, script, expr)
                                 }
-                                MacroParameterValue::HeldValue(holdbit, script, expr) => {
-                                    (holdbit, script, expr)
+                                MacroParameterValue::Fragments {
+                                    holdbit,
+                                    defer_span,
+                                    mut fragments,
+                                } => {
+                                    let (script, expr) = fragments
+                                        .pop()
+                                        .expect("parsed macro argument has one fragment");
+                                    assert_eq!(fragments, NO_FRAGMENTS);
+                                    (holdbit, defer_span, script, expr)
                                 }
-                                _ => unreachable!(),
+                                MacroParameterValue::Expansion(_) => unreachable!(),
                             };
-                            let mut argument_values: Vec<(
-                                HoldBit,
-                                Vec<(Script, ArithmeticExpression)>,
-                            )> = split_macro_argument(script, expr, &param_defs[param_index + 1..])
+                            let split_expressions =
+                                split_macro_argument(script, expr, &param_defs[param_index + 1..]);
+                            let split_count = split_expressions.len();
+                            let mut argument_values: Vec<MacroArgValue> = split_expressions
                                 .into_iter()
                                 .enumerate()
                                 .map(|(index, expr)| {
-                                    (
-                                        if index == 0 {
-                                            argument_holdbit
-                                        } else {
-                                            HoldBit::Unspecified
-                                        },
-                                        vec![(script, expr)],
-                                    )
+                                    let hold = if index == 0 {
+                                        argument_holdbit
+                                    } else {
+                                        HoldBit::Unspecified
+                                    };
+                                    let defer_span = if index + 1 == split_count {
+                                        argument_defer_span
+                                    } else {
+                                        None
+                                    };
+                                    MacroArgValue(hold, defer_span, vec![(script, expr)])
                                 })
                                 .collect();
                             let next_param_index = param_index + argument_values.len();
@@ -689,47 +716,76 @@ where
                                 })
                             {
                                 let checkpoint = inp.save();
-                                if let (_, Some(MacroParameterValue::Value(script, expr))) =
-                                    inp.parse(&self.expr_parser)?
-                                {
-                                    argument_values
-                                        .last_mut()
-                                        .expect("there is at least one argument")
-                                        .1
-                                        .push((script, expr));
-                                } else {
-                                    inp.rewind(checkpoint);
-                                    break;
+                                match inp.parse(&self.expr_parser)? {
+                                    (_, Some(MacroParameterValue::Value(script, expr))) => {
+                                        argument_values
+                                            .last_mut()
+                                            .expect("there is at least one argument")
+                                            .2
+                                            .push((script, expr));
+                                    }
+                                    (
+                                        _,
+                                        Some(MacroParameterValue::Fragments {
+                                            holdbit,
+                                            defer_span,
+                                            fragments,
+                                        }),
+                                    ) => {
+                                        let current = argument_values
+                                            .last_mut()
+                                            .expect("there is at least one argument");
+                                        current.0 = match (current.0, holdbit) {
+                                            (HoldBit::Unspecified, supplied) => supplied,
+                                            (body, HoldBit::Unspecified) => body,
+                                            (body, supplied) if body == supplied => body,
+                                            (body, supplied) => panic!(
+                                                "macro argument hold bit {body:?} conflicts with {supplied:?}"
+                                            ),
+                                        };
+                                        current.1 = current.1.or(defer_span);
+                                        current.2.extend(fragments);
+                                    }
+                                    _ => {
+                                        inp.rewind(checkpoint);
+                                        break;
+                                    }
                                 }
                             }
-                            for (holdbit, fragments) in argument_values {
-                                let argument_span = Span::from(
-                                    fragments
-                                        .first()
-                                        .expect("argument is not empty")
-                                        .1
-                                        .span()
-                                        .start
-                                        ..fragments
+                            for MacroArgValue(holdbit, defer_span, fragments) in argument_values {
+                                let argument_start = fragments
+                                    .first()
+                                    .expect("argument is not empty")
+                                    .1
+                                    .span()
+                                    .start;
+                                let argument_end = defer_span.map_or_else(
+                                    || {
+                                        fragments
                                             .last()
                                             .expect("argument is not empty")
                                             .1
                                             .span()
-                                            .end,
+                                            .end
+                                    },
+                                    |span| span.end,
                                 );
-                                let value = if fragments.len() == 1 {
+                                let argument_span = Span::from(argument_start..argument_end);
+                                let value = if fragments.len() == 1
+                                    && holdbit == HoldBit::Unspecified
+                                    && defer_span.is_none()
+                                {
                                     let (script, expr) = fragments
                                         .into_iter()
                                         .next()
                                         .expect("argument is not empty");
-                                    match holdbit {
-                                        HoldBit::Unspecified => {
-                                            MacroParameterValue::Value(script, expr)
-                                        }
-                                        _ => MacroParameterValue::HeldValue(holdbit, script, expr),
-                                    }
+                                    MacroParameterValue::Value(script, expr)
                                 } else {
-                                    MacroParameterValue::Fragments(holdbit, fragments)
+                                    MacroParameterValue::Fragments {
+                                        holdbit,
+                                        defer_span,
+                                        fragments,
+                                    }
                                 };
                                 param_values.insert(
                                     param_defs[param_index].name.clone(),
@@ -738,10 +794,6 @@ where
                                 );
                                 param_index += 1;
                             }
-                        }
-                        (span, Some(fragments @ MacroParameterValue::Fragments(_, _))) => {
-                            param_values.insert(param_def.name.clone(), span, Some(fragments));
-                            param_index += 1;
                         }
                         (span, Some(expansion @ MacroParameterValue::Expansion(_))) => {
                             param_values.insert(param_def.name.clone(), span, Some(expansion));
@@ -1396,6 +1448,24 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn test_defer_bit_in_macro_parameter() {
+        let got = parse_source_file_successfully(concat!(
+            "☛☛DEF JUMP→TARGET\n",
+            "JPQ TARGET\n",
+            "☛☛EMD\n",
+            "JUMP→DEST*\n",
+        ));
+
+        let fragments = &got.blocks[0].sequences[0].instructions[0]
+            .instruction
+            .fragments;
+        assert!(fragments.iter().any(|fragment| matches!(
+            fragment.fragment,
+            InstructionFragment::DeferredAddressing(_)
+        )));
     }
 
     #[test]
