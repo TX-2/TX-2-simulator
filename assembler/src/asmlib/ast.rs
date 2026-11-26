@@ -1021,7 +1021,12 @@ impl SymbolOrLiteral {
                     Some((_, Some(MacroParameterValue::Expansion(_)))) => {
                         unreachable!("macro expansions require a standalone parameter line")
                     }
-                    Some((span, Some(MacroParameterValue::Fragments(_)))) => {
+                    Some((span, Some(MacroParameterValue::HeldValue(_, _, _)))) => {
+                        panic!(
+                            "held macro parameter {symbol_name} at {span:?} is not a standalone instruction fragment"
+                        )
+                    }
+                    Some((span, Some(MacroParameterValue::Fragments(_, _)))) => {
                         panic!(
                             "mixed-script macro parameter {symbol_name} at {span:?} is not a standalone instruction fragment"
                         )
@@ -1510,10 +1515,10 @@ impl CommaDelimitedFragment {
         self.fragment.symbol_uses(block_id, block_offset)
     }
 
-    fn mixed_script_substitution(
+    fn structured_substitution(
         &self,
         param_values: &MacroParameterBindings,
-    ) -> Option<Vec<(Script, ArithmeticExpression)>> {
+    ) -> Option<(HoldBit, Vec<(Script, ArithmeticExpression)>)> {
         let InstructionFragment::Arithmetic(ArithmeticExpression { first, tail }) = &self.fragment
         else {
             return None;
@@ -1525,14 +1530,18 @@ impl CommaDelimitedFragment {
         if first.negated {
             return None;
         }
-        let Some((_, Some(MacroParameterValue::Fragments(fragments)))) = param_values.get(name)
-        else {
-            return None;
+        let (holdbit, mut fragments) = match param_values.get(name) {
+            Some((_, Some(MacroParameterValue::Fragments(holdbit, fragments)))) => {
+                (*holdbit, fragments.clone())
+            }
+            Some((_, Some(MacroParameterValue::HeldValue(holdbit, script, expression)))) => {
+                (*holdbit, vec![(*script, expression.clone())])
+            }
+            _ => return None,
         };
-        let mut fragments = fragments.clone();
         let (_, expression) = fragments.iter_mut().find(|(got, _)| got == script)?;
         expression.tail.extend(tail.clone());
-        Some(fragments)
+        Some((holdbit, fragments))
     }
 
     fn substitute_macro_parameters<M: MacroLookup>(
@@ -1610,7 +1619,9 @@ impl UntaggedProgramInstruction {
     ) -> Option<UntaggedProgramInstruction> {
         let mut result = Vec::new();
         for fragment in self.fragments.iter() {
-            if let Some(fragments) = fragment.mixed_script_substitution(param_values) {
+            if let Some((argument_holdbit, fragments)) =
+                fragment.structured_substitution(param_values)
+            {
                 let last = fragments.len() - 1;
                 result.extend(fragments.iter().enumerate().map(|(index, (_, expr))| {
                     CommaDelimitedFragment {
@@ -1619,7 +1630,15 @@ impl UntaggedProgramInstruction {
                             .then(|| fragment.leading_commas.clone())
                             .flatten(),
                         holdbit: if index == 0 {
-                            fragment.holdbit
+                            match (fragment.holdbit, argument_holdbit) {
+                                (HoldBit::Unspecified, supplied) => supplied,
+                                (body, HoldBit::Unspecified) => body,
+                                (body, supplied) if body == supplied => body,
+                                (body, supplied) => panic!(
+                                    "macro body hold bit {body:?} conflicts with argument hold bit {supplied:?}"
+                                ),
+                            }
+
                         } else {
                             HoldBit::Unspecified
                         },
