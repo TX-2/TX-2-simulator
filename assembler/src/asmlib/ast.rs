@@ -436,7 +436,7 @@ impl ArithmeticExpression {
         }
     }
 
-    fn substitute_macro_parameters<M: MacroLookup>(
+    pub(super) fn substitute_macro_parameters<M: MacroLookup>(
         &self,
         param_values: &MacroParameterBindings,
         on_missing: OnUnboundMacroParameter,
@@ -1219,7 +1219,7 @@ impl InstructionFragment {
         uses.into_iter()
     }
 
-    fn substitute_macro_parameters<M: MacroLookup>(
+    pub(super) fn substitute_macro_parameters<M: MacroLookup>(
         &self,
         param_values: &MacroParameterBindings,
         on_missing: OnUnboundMacroParameter,

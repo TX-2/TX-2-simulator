@@ -548,11 +548,15 @@ impl MacroDefinition {
         for body_line in self.body.parsed_body_lines() {
             match body_line {
                 MacroBodyLine::Expansion(macro_invocation) => {
-                    let outer_name: &SymbolName = &self.name;
-                    let inner_name: &SymbolName = macro_invocation.defining_macro();
-                    unimplemented!(
-                        "recursive macros are not yet supported: definition of macro {outer_name} contains a call to the macro {inner_name}"
-                    )
+                    let nested_invocation =
+                        macro_invocation.substitute_invocation_parameters(bindings, macros);
+                    let expansion = nested_invocation.substitute_macro_parameters(macros);
+                    if let Some(nested_symbols) = expansion.local_symbols
+                        && let Err(errors) = local_symbols.merge(nested_symbols)
+                    {
+                        panic!("conflicting local symbols in nested macro: {errors:?}");
+                    }
+                    instructions.extend(expansion.instructions);
                 }
                 MacroBodyLine::Instruction(tagged_program_instruction) => {
                     if let Some(name) = tagged_program_instruction.standalone_symbol()
@@ -652,6 +656,62 @@ impl MacroParameterBindings {
     pub(super) fn get(&self, name: &SymbolName) -> Option<&(Span, Option<MacroParameterValue>)> {
         self.inner.get(name)
     }
+
+    fn substitute_macro_parameters<M: MacroLookup>(
+        &self,
+        outer_bindings: &MacroParameterBindings,
+        macros: &M,
+    ) -> MacroParameterBindings {
+        let mut result = MacroParameterBindings::default();
+        for (name, (span, maybe_value)) in &self.inner {
+            let value = maybe_value
+                .as_ref()
+                .and_then(|value| value.substitute_macro_parameters(outer_bindings, macros));
+            result.insert(name.clone(), *span, value);
+        }
+        result
+    }
+}
+
+impl MacroParameterValue {
+    fn substitute_macro_parameters<M: MacroLookup>(
+        &self,
+        outer_bindings: &MacroParameterBindings,
+        macros: &M,
+    ) -> Option<MacroParameterValue> {
+        match self {
+            MacroParameterValue::Value(script, expression) => expression
+                .substitute_macro_parameters(
+                    outer_bindings,
+                    OnUnboundMacroParameter::ElideReference,
+                    macros,
+                )
+                .map(|expression| MacroParameterValue::Value(*script, expression)),
+            MacroParameterValue::Fragments {
+                holdbit,
+                defer_span,
+                fragments,
+            } => {
+                let mut substituted = Vec::with_capacity(fragments.len());
+                for (script, expression) in fragments {
+                    let expression = expression.substitute_macro_parameters(
+                        outer_bindings,
+                        OnUnboundMacroParameter::ElideReference,
+                        macros,
+                    )?;
+                    substituted.push((*script, expression));
+                }
+                Some(MacroParameterValue::Fragments {
+                    holdbit: *holdbit,
+                    defer_span: *defer_span,
+                    fragments: substituted,
+                })
+            }
+            MacroParameterValue::Expansion(invocation) => Some(MacroParameterValue::Expansion(
+                Box::new(invocation.substitute_invocation_parameters(outer_bindings, macros)),
+            )),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -661,16 +721,25 @@ pub(crate) struct MacroInvocation {
 }
 
 impl MacroInvocation {
+    fn substitute_invocation_parameters<M: MacroLookup>(
+        &self,
+        outer_bindings: &MacroParameterBindings,
+        macros: &M,
+    ) -> MacroInvocation {
+        MacroInvocation {
+            macro_def: self.macro_def.clone(),
+            param_values: self
+                .param_values
+                .substitute_macro_parameters(outer_bindings, macros),
+        }
+    }
+
     pub(super) fn substitute_macro_parameters<M: MacroLookup>(
         &self,
         macros: &M,
     ) -> InstructionSequence {
         self.macro_def
             .substitute_macro_parameters(&self.param_values, macros)
-    }
-
-    fn defining_macro(&self) -> &SymbolName {
-        &self.macro_def.name
     }
 }
 

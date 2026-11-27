@@ -1351,6 +1351,23 @@ mod tests {
     }
 
     #[test]
+    fn test_macro_expansion_inside_macro_body() {
+        let got = parse_source_file_successfully(concat!(
+            "☛☛DEF INNER|X\n",
+            "LDA X\n",
+            "☛☛EMD\n",
+            "☛☛DEF OUTER|Y\n",
+            "INNER|Y\n",
+            "☛☛EMD\n",
+            "OUTER|123\n",
+        ));
+
+        assert_eq!(got.blocks.len(), 1);
+        assert_eq!(got.blocks[0].sequences.len(), 1);
+        assert_eq!(got.blocks[0].sequences[0].instructions.len(), 1);
+    }
+
+    #[test]
     fn test_mixed_script_macro_parameter() {
         let got = parse_source_file_successfully(concat!(
             "☛☛DEF MOVE|A→B\n",
