@@ -1,6 +1,7 @@
 //! Containers, including [`OneOrMore`].
 use std::error::Error;
 use std::fmt::{Display, Formatter};
+use std::ops::Index;
 
 /// Indicates  failure  of  an  attempt   to  create  an  instance  of
 /// `OneOrMore<T>` when there are zero items to construct it from.
@@ -137,6 +138,18 @@ impl<T> OneOrMore<T> {
         OneOrMore {
             head: f(self.head),
             tail: self.tail.into_iter().map(f).collect(),
+        }
+    }
+}
+
+impl<T> Index<usize> for OneOrMore<T> {
+    type Output = T;
+
+    fn index(&self, index: usize) -> &Self::Output {
+        if let Some(n) = index.checked_sub(1usize) {
+            &self.tail[n]
+        } else {
+            &self.head
         }
     }
 }

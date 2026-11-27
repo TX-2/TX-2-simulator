@@ -855,7 +855,7 @@ mod tests {
     use chumsky::prelude::SimpleSpan;
 
     use crate::collections::OneOrMore;
-    use base::{charset::Script, u36};
+    use base::{Unsigned36Bit, charset::Script, u36};
 
     use super::{
         super::{
@@ -874,7 +874,7 @@ mod tests {
                 symbol::SymbolName,
                 symtab::{ExplicitDefinition, ExplicitSymbolTable},
             },
-            grammar,
+            SignedAtom, grammar,
             lexer::Token,
             tests::{
                 assignment_of_literal, atom_to_fragment, no_state_setup, notags,
@@ -1588,5 +1588,60 @@ mod tests {
             "     P+2\n",
             "☛☛EMD\n",
         ));
+    }
+
+    /// Verify that we can re-define a macro and that the updated
+    /// definition takes effect.
+    #[test]
+    fn test_parse_macro_redefined() {
+        fn parse_for_value(first_def: &str, second_def: &str, expression: &str) -> Unsigned36Bit {
+            let body: String = format!("{first_def}{second_def}{expression}\n");
+            let source_file = parse_source_file_successfully(body.as_str());
+            match &source_file.blocks[0].sequences[0].instructions[0]
+                .instruction
+                .fragments[0]
+                .fragment
+            {
+                InstructionFragment::Arithmetic(ArithmeticExpression {
+                    first:
+                        SignedAtom {
+                            magnitude: Atom::SymbolOrLiteral(SymbolOrLiteral::Literal(literal)),
+                            ..
+                        },
+                    ..
+                }) => literal.value(),
+                other => {
+                    panic!(
+                        "Unexpected to get a parse result containing an artithmetic expression, got {other:?}"
+                    );
+                }
+            }
+        }
+
+        fn make_macro_def(value: Unsigned36Bit) -> String {
+            format!("☛☛DEF MAC≡P\n{value:o}\n☛☛EMD\n")
+        }
+
+        // Two different definitions for a macro of the same name,
+        // having different bodies.
+        let red_val = u36!(0o135);
+        let yellow_val = u36!(0o135);
+        let to_evaluate = "MAC≡6\n";
+        assert_eq!(
+            parse_for_value(
+                &make_macro_def(red_val),
+                &make_macro_def(yellow_val),
+                to_evaluate
+            ),
+            yellow_val
+        );
+        assert_eq!(
+            parse_for_value(
+                &make_macro_def(yellow_val),
+                &make_macro_def(red_val),
+                to_evaluate
+            ),
+            red_val
+        );
     }
 }
