@@ -112,7 +112,7 @@ impl<T: AsStr> Display for Elevated<T> {
                         Ok(superchar) => {
                             f.write_char(superchar)?;
                         }
-                        Err(_) => match glyph_of_char(ch) {
+                        Err(_) => match char_to_elevated_glyph(ch) {
                             Ok(elevated_glyph) => {
                                 let glyph = elevated_glyph.get();
                                 if let Some(superchar) = glyph.superscript {
@@ -135,7 +135,7 @@ impl<T: AsStr> Display for Elevated<T> {
                         Ok(subchar) => {
                             f.write_char(subchar)?;
                         }
-                        Err(_) => match glyph_of_char(ch) {
+                        Err(_) => match char_to_elevated_glyph(ch) {
                             Ok(elevated_glyph) => {
                                 let glyph = elevated_glyph.get();
                                 if let Some(superchar) = glyph.superscript {
@@ -334,6 +334,9 @@ mod shape {
         Space,
         // No WORD EXAM, LINE FEED DOWN, LINE FEED UP, LOWER CASE, UPPER
         // CASE, STOP, NULLIFY.
+        //
+        // If we add any of those we will need to update
+        // GlyphShape::carriage_movement().
         Hand,
         Sigma,
         Pipe,
@@ -380,8 +383,32 @@ mod shape {
         Apostrophe,
         Asterisk,
     }
+
+    /// Direction of movement of the carriage when printing a character.
+    /// Since we don't represent CARRIAGE RETURN, LINE FEED UP, NULLIFY we
+    /// don't need to represent their carriage movements.
+    #[derive(Debug, PartialEq, Eq)]
+    pub(crate) enum CarriageMovement {
+        Left,   // i.e. backspce,
+        Static, // i.e. Circle, Square, Underbar, Overbar
+        Right,  // most other characters
+    }
+
+    impl GlyphShape {
+        pub(crate) fn carriage_movement(self) -> CarriageMovement {
+            match self {
+                GlyphShape::Square
+                | GlyphShape::Circle
+                | GlyphShape::Underscore
+                | GlyphShape::Overbar => CarriageMovement::Static,
+                GlyphShape::Backspace => CarriageMovement::Left,
+                _ => CarriageMovement::Right,
+            }
+        }
+    }
 }
-pub(crate) use shape::GlyphShape;
+
+pub(crate) use shape::{CarriageMovement, GlyphShape};
 
 /// Indicates that a Unicode character does not exist in the TX-2 character set.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
@@ -401,7 +428,9 @@ impl Error for NotInCharacterSet {}
 
 /// Convert a superscript/subscript/normal Unicode character, if we
 /// recognise it, into [`Elevated<&'static Glyph>`].
-pub(crate) fn glyph_of_char(original: char) -> Result<Elevated<&'static Glyph>, Unrecognised> {
+pub(crate) fn char_to_elevated_glyph(
+    original: char,
+) -> Result<Elevated<&'static Glyph>, Unrecognised> {
     let ch: char = canonicalise_char(original);
     let mapping = glyph_map();
     match mapping.get(ch) {
@@ -412,7 +441,7 @@ pub(crate) fn glyph_of_char(original: char) -> Result<Elevated<&'static Glyph>, 
 
 #[test]
 fn test_space_is_normal() {
-    match glyph_of_char(' ') {
+    match char_to_elevated_glyph(' ') {
         Ok(elevated) => {
             assert_eq!(elevated.script(), Script::Normal);
         }
@@ -426,13 +455,13 @@ impl TryFrom<char> for Elevated<&'static Glyph> {
     type Error = NotInCharacterSet;
 
     fn try_from(ch: char) -> Result<Self, Self::Error> {
-        glyph_of_char(ch).map_err(|_| NotInCharacterSet(ch))
+        char_to_elevated_glyph(ch).map_err(|_| NotInCharacterSet(ch))
     }
 }
 
 #[test]
 fn test_glyph_of_dot() {
-    assert_eq!(glyph_of_char('.'), glyph_of_char('·'));
+    assert_eq!(char_to_elevated_glyph('.'), char_to_elevated_glyph('·'));
 }
 
 //const fn code_point_of_shape(g: GlyphShape) -> (LwCase, Unsigned6Bit) {
@@ -578,6 +607,848 @@ const GDEF: Glyph = Glyph {
     subscript: None,
     advance: true,
 };
+
+#[cfg(test)]
+const ALL_GLYPH_SHAPES: &[GlyphShape] = &[
+    GlyphShape::A,
+    GlyphShape::Add,
+    GlyphShape::Alpha,
+    GlyphShape::And,
+    GlyphShape::Apostrophe,
+    GlyphShape::Arrow,
+    GlyphShape::Asterisk,
+    GlyphShape::B,
+    GlyphShape::Backspace,
+    GlyphShape::Beta,
+    GlyphShape::C,
+    GlyphShape::Circle,
+    GlyphShape::Comma,
+    GlyphShape::D,
+    GlyphShape::Delta,
+    GlyphShape::Digit0,
+    GlyphShape::Digit1,
+    GlyphShape::Digit2,
+    GlyphShape::Digit3,
+    GlyphShape::Digit4,
+    GlyphShape::Digit5,
+    GlyphShape::Digit6,
+    GlyphShape::Digit7,
+    GlyphShape::Digit8,
+    GlyphShape::Digit9,
+    GlyphShape::Dot,
+    GlyphShape::DoublePipe,
+    GlyphShape::E,
+    GlyphShape::Epsilon,
+    GlyphShape::Equals,
+    GlyphShape::F,
+    GlyphShape::G,
+    GlyphShape::Gamma,
+    GlyphShape::GreaterThan,
+    GlyphShape::H,
+    GlyphShape::Hand,
+    GlyphShape::Hash,
+    GlyphShape::I,
+    GlyphShape::IdenticalTo,
+    GlyphShape::Intersection,
+    GlyphShape::J,
+    GlyphShape::K,
+    GlyphShape::L,
+    GlyphShape::Lambda,
+    GlyphShape::LeftBrace,
+    GlyphShape::LeftParen,
+    GlyphShape::LessThan,
+    GlyphShape::M,
+    GlyphShape::Minus,
+    GlyphShape::N,
+    GlyphShape::O,
+    GlyphShape::Or,
+    GlyphShape::Overbar,
+    GlyphShape::P,
+    GlyphShape::Pipe,
+    GlyphShape::Q,
+    GlyphShape::Query, // A question mark.
+    GlyphShape::R,
+    GlyphShape::RightBrace,
+    GlyphShape::RightParen,
+    GlyphShape::S,
+    GlyphShape::Sigma,
+    GlyphShape::Solidus,
+    GlyphShape::Space,
+    GlyphShape::Square,
+    GlyphShape::SubsetOf,
+    GlyphShape::SupersetOf,
+    GlyphShape::T,
+    GlyphShape::Tab,
+    GlyphShape::Tilde,
+    GlyphShape::Times,
+    GlyphShape::U,
+    GlyphShape::Underscore,
+    GlyphShape::Union,
+    GlyphShape::V,
+    GlyphShape::W,
+    GlyphShape::X,
+    GlyphShape::Xor,
+    GlyphShape::Y,
+    GlyphShape::Z,
+    GlyphShape::h,
+    GlyphShape::i,
+    GlyphShape::j,
+    GlyphShape::k,
+    GlyphShape::n,
+    GlyphShape::p,
+    GlyphShape::q,
+    GlyphShape::t,
+    GlyphShape::w,
+    GlyphShape::x,
+    GlyphShape::y,
+    GlyphShape::z,
+];
+
+pub(crate) const fn glyph_from_shape(shape: GlyphShape) -> &'static Glyph {
+    match shape {
+        GlyphShape::Digit0 => &Glyph {
+            shape: GlyphShape::Digit0,
+            name: "0",
+            normal: Some('0'),
+            superscript: Some('⁰'),
+            subscript: Some('₀'),
+            ..GDEF
+        },
+        GlyphShape::Digit1 => &Glyph {
+            shape: GlyphShape::Digit1,
+            name: "1",
+            normal: Some('1'),
+            subscript: Some('₁'),
+            superscript: Some('¹'),
+            ..GDEF
+        },
+        GlyphShape::Digit2 => &Glyph {
+            shape: GlyphShape::Digit2,
+            name: "2",
+            normal: Some('2'),
+            subscript: Some('₂'),
+            superscript: Some('²'),
+            ..GDEF
+        },
+        GlyphShape::Digit3 => &Glyph {
+            shape: GlyphShape::Digit3,
+            name: "3",
+            normal: Some('3'),
+            subscript: Some('₃'),
+            superscript: Some('³'),
+            ..GDEF
+        },
+        GlyphShape::Digit4 => &Glyph {
+            shape: GlyphShape::Digit4,
+            name: "4",
+            normal: Some('4'),
+            subscript: Some('₄'),
+            superscript: Some('⁴'),
+            ..GDEF
+        },
+        GlyphShape::Digit5 => &Glyph {
+            shape: GlyphShape::Digit5,
+            name: "5",
+            normal: Some('5'),
+            subscript: Some('₅'),
+            superscript: Some('⁵'),
+            ..GDEF
+        },
+        GlyphShape::Digit6 => &Glyph {
+            shape: GlyphShape::Digit6,
+            name: "6",
+            normal: Some('6'),
+            subscript: Some('₆'),
+            superscript: Some('⁶'),
+            ..GDEF
+        },
+        GlyphShape::Digit7 => &Glyph {
+            shape: GlyphShape::Digit7,
+            name: "7",
+            normal: Some('7'),
+            subscript: Some('₇'),
+            superscript: Some('⁷'),
+            ..GDEF
+        },
+        GlyphShape::Digit8 => &Glyph {
+            shape: GlyphShape::Digit8,
+            name: "8",
+            normal: Some('8'),
+            subscript: Some('₈'),
+            superscript: Some('⁸'),
+            ..GDEF
+        },
+        GlyphShape::Digit9 => &Glyph {
+            shape: GlyphShape::Digit9,
+            name: "9",
+            normal: Some('9'),
+            subscript: Some('₉'),
+            superscript: Some('⁹'),
+            ..GDEF
+        },
+        GlyphShape::Underscore => &Glyph {
+            shape: GlyphShape::Underscore,
+            name: "underscore",
+            // This character does not advance the carriage, so instead of
+            // representing it with ASCII \x5F (underscore) we use a
+            // combining low line.
+            normal: Some('\u{0332}'), // U+0332, combining low line
+            advance: false,
+            ..GDEF
+        },
+        GlyphShape::Circle => &Glyph {
+            shape: GlyphShape::Circle,
+            name: "circle",
+            // U+25CB, Unicode white circle, '○', advances the cursor
+            // position, which the Lincoln Writer code (0o13) doesn't do.
+            // So we use a combining character.
+            normal: Some('\u{20DD}'), // U+20DD, combining enclosing circle
+            advance: false,
+            ..GDEF
+        },
+        // 0o14 is "READ IN"
+        //
+        // 0o15 is "BEGIN"
+        //
+        // 0o16 is "NO"
+        //
+        // 0o17 is "YES"
+        GlyphShape::A => &Glyph {
+            shape: GlyphShape::A,
+            name: "A",
+            normal: Some('A'),
+            superscript: Some('ᴬ'),
+            ..GDEF
+        },
+        GlyphShape::B => &Glyph {
+            shape: GlyphShape::B,
+            name: "B",
+            normal: Some('B'),
+            superscript: Some('ᴮ'),
+            ..GDEF
+        },
+        GlyphShape::C => &Glyph {
+            shape: GlyphShape::C,
+            name: "C",
+            normal: Some('C'),
+            superscript: Some('ꟲ'), // U+A7F2 (we don't use U+1D9C, that's the lower-case C)
+            ..GDEF
+        },
+        GlyphShape::D => &Glyph {
+            shape: GlyphShape::D,
+            name: "D",
+            normal: Some('D'),
+            superscript: Some('ᴰ'),
+            ..GDEF
+        },
+        GlyphShape::E => &Glyph {
+            shape: GlyphShape::E,
+            name: "E",
+            normal: Some('E'),
+            superscript: Some('ᴱ'),
+            ..GDEF
+        },
+        GlyphShape::F => &Glyph {
+            shape: GlyphShape::F,
+            name: "F",
+            normal: Some('F'),
+            superscript: Some('ꟳ'),
+            ..GDEF
+        },
+        GlyphShape::G => &Glyph {
+            shape: GlyphShape::G,
+            name: "G",
+            normal: Some('G'),
+            superscript: Some('ᴳ'),
+            ..GDEF
+        },
+        GlyphShape::H => &Glyph {
+            shape: GlyphShape::H,
+            name: "H",
+            normal: Some('H'),
+            superscript: Some('ᴴ'),
+            ..GDEF
+        },
+        GlyphShape::I => &Glyph {
+            shape: GlyphShape::I,
+            name: "I",
+            normal: Some('I'),
+            superscript: Some('ᴵ'),
+            ..GDEF
+        },
+        GlyphShape::J => &Glyph {
+            shape: GlyphShape::J,
+            name: "J",
+            normal: Some('J'),
+            superscript: Some('ᴶ'),
+            ..GDEF
+        },
+        GlyphShape::K => &Glyph {
+            shape: GlyphShape::K,
+            name: "K",
+            normal: Some('K'),
+            superscript: Some('ᴷ'),
+            ..GDEF
+        },
+        GlyphShape::L => &Glyph {
+            shape: GlyphShape::L,
+            name: "L",
+            normal: Some('L'),
+            superscript: Some('ᴸ'),
+            ..GDEF
+        },
+        GlyphShape::M => &Glyph {
+            shape: GlyphShape::M,
+            name: "M",
+            normal: Some('M'),
+            superscript: Some('ᴹ'),
+            ..GDEF
+        },
+        GlyphShape::N => &Glyph {
+            shape: GlyphShape::N,
+            name: "N",
+            normal: Some('N'),
+            superscript: Some('ᴺ'),
+            ..GDEF
+        },
+        GlyphShape::O => &Glyph {
+            shape: GlyphShape::O,
+            name: "O",
+            normal: Some('O'),
+            superscript: Some('ᴼ'),
+            ..GDEF
+        },
+        GlyphShape::P => &Glyph {
+            shape: GlyphShape::P,
+            name: "P",
+            normal: Some('P'),
+            superscript: Some('ᴾ'),
+            ..GDEF
+        },
+        GlyphShape::Q => &Glyph {
+            shape: GlyphShape::Q,
+            name: "Q",
+            normal: Some('Q'),
+            superscript: Some('ꟴ'),
+            ..GDEF
+        },
+        GlyphShape::R => &Glyph {
+            shape: GlyphShape::R,
+            name: "R",
+            normal: Some('R'),
+            superscript: Some('ᴿ'),
+            ..GDEF
+        },
+        GlyphShape::S => &Glyph {
+            shape: GlyphShape::S,
+            name: "S",
+            normal: Some('S'),
+            // There is no Unicode superscript 'S', U+2E2 is a superscript 's'.
+            superscript: None,
+            ..GDEF
+        },
+        GlyphShape::T => &Glyph {
+            shape: GlyphShape::T,
+            name: "T",
+            normal: Some('T'),
+            superscript: Some('ᵀ'),
+            ..GDEF
+        },
+        GlyphShape::U => &Glyph {
+            shape: GlyphShape::U,
+            name: "U",
+            normal: Some('U'),
+            superscript: Some('ᵁ'),
+            ..GDEF
+        },
+        GlyphShape::V => &Glyph {
+            shape: GlyphShape::V,
+            name: "V",
+            normal: Some('V'),
+            superscript: Some('ⱽ'),
+            ..GDEF
+        },
+        GlyphShape::W => &Glyph {
+            shape: GlyphShape::W,
+            name: "W",
+            normal: Some('W'),
+            superscript: Some('ᵂ'),
+            ..GDEF
+        },
+        GlyphShape::X => &Glyph {
+            shape: GlyphShape::X,
+            name: "X",
+            normal: Some('X'),
+            // There is no superscript X in Unicode.
+            ..GDEF
+        },
+        GlyphShape::Y => &Glyph {
+            shape: GlyphShape::Y,
+            name: "Y",
+            normal: Some('Y'),
+            // There is no superscript Y in Unicode.
+            ..GDEF
+        },
+        GlyphShape::Z => &Glyph {
+            shape: GlyphShape::Z,
+            name: "Z",
+            normal: Some('Z'),
+            // There is no superscript Z in Unicode.
+            ..GDEF
+        },
+        GlyphShape::LeftParen => &Glyph {
+            shape: GlyphShape::LeftParen,
+            name: "lparen",
+            normal: Some('('),
+            subscript: Some('₍'),
+            ..GDEF
+        },
+        GlyphShape::RightParen => &Glyph {
+            shape: GlyphShape::RightParen,
+            name: "rparen",
+            normal: Some(')'),
+            subscript: Some('₎'),
+            ..GDEF
+        },
+        GlyphShape::Add => &Glyph {
+            shape: GlyphShape::Add,
+            name: "add", // following sub.py
+            normal: Some('+'),
+            superscript: Some('⁺'),
+            subscript: Some('₊'),
+            ..GDEF
+        },
+        GlyphShape::Minus => &Glyph {
+            shape: GlyphShape::Minus,
+            name: "minus", // following sub.py
+            normal: Some('-'),
+            superscript: Some('⁻'),
+            subscript: Some('₋'),
+            ..GDEF
+        },
+        GlyphShape::Comma => &Glyph {
+            shape: GlyphShape::Comma,
+            name: "comma",
+            normal: Some(','),
+            ..GDEF
+        },
+        GlyphShape::Dot => &Glyph {
+            shape: GlyphShape::Dot,
+            name: "dot",
+            // This is a centre dot, not a period.  We use a centre dot so
+            // that it's not confused with a subscript dot.
+            normal: Some('\u{00B7}'), // ·
+
+            // Using an ASCII full stop / period (".") would be too
+            // confusing for the user, who (when preparing source code
+            // input) might expect this to be interpreted as the
+            // normal-script PERIOD.  So for subscript we instead use
+            // U+2024, "One Dot Leader".
+            subscript: Some('\u{2024}'), // "․" (not ASCII ".")
+            superscript: None,
+            ..GDEF
+        },
+        // CARRIAGE RETURN is missing.
+        GlyphShape::Tab => &Glyph {
+            shape: GlyphShape::Tab,
+            name: "tab",
+            normal: Some('\t'),
+            ..GDEF
+        },
+        GlyphShape::Backspace => &Glyph {
+            // backspace is used in some combining-character symexes.
+            shape: GlyphShape::Backspace,
+            name: "backspace",
+            normal: None, // better to say @backspace@.
+            ..GDEF
+        },
+        // 0o63 is COLOR BLACK
+        //
+        // 0o64 is SUPER
+        //
+        // 0o65 is NORMAL
+        //
+        // 0o66 is SUB
+        //
+        // 0o67 is COLOR RED
+        GlyphShape::Space => &Glyph {
+            shape: GlyphShape::Space,
+            name: "space",
+            normal: Some(' '),
+            subscript: Some(' '),
+            superscript: Some(' '),
+            ..GDEF
+        },
+        // 0o71 is WORD EXAM
+        //
+        // 0o72 is LINE FEED DOWN
+        //
+        // 0o73 is LINE FEED UP
+        //
+        // 0o74 is LOWER CASE
+        //
+        // 0o75 is UPPER CASE
+        //
+        // 0o76 is STOP
+        //
+        // 0o77 is NULLIFY
+        //
+        //
+        // Right-hand column of the character set table follows.
+        GlyphShape::Hand => &Glyph {
+            shape: GlyphShape::Hand,
+            name: "hand",
+            normal: Some('☛'), // U+261B
+            ..GDEF
+        },
+        GlyphShape::Sigma => &Glyph {
+            shape: GlyphShape::Sigma,
+            name: "sigma",
+            normal: Some('Σ'), // U+03A3
+            ..GDEF
+        },
+        GlyphShape::Pipe => &Glyph {
+            shape: GlyphShape::Pipe,
+            name: "pipe",
+            normal: Some('|'),
+            ..GDEF
+        },
+        GlyphShape::DoublePipe => &Glyph {
+            shape: GlyphShape::DoublePipe,
+            name: "doublepipe",
+            normal: Some('‖'),
+            ..GDEF
+        },
+        GlyphShape::Solidus => &Glyph {
+            shape: GlyphShape::Solidus,
+            name: "solidus", // better known as "slash".
+            normal: Some('/'),
+            ..GDEF
+        },
+        GlyphShape::Times => &Glyph {
+            shape: GlyphShape::Times,
+            name: "times",
+            normal: Some('×'),
+            ..GDEF
+        },
+        GlyphShape::Hash => &Glyph {
+            shape: GlyphShape::Hash,
+            name: "hash",
+            normal: Some('#'),
+            ..GDEF
+        },
+        GlyphShape::Arrow => &Glyph {
+            shape: GlyphShape::Arrow,
+            // arr not arrow to follow Jurij's sub.py
+            name: "arr",
+            normal: Some('\u{2192}'), // →
+            ..GDEF
+        },
+        GlyphShape::LessThan => &Glyph {
+            shape: GlyphShape::LessThan,
+            name: "lessthan",
+            normal: Some('<'),
+            ..GDEF
+        },
+        GlyphShape::GreaterThan => &Glyph {
+            shape: GlyphShape::GreaterThan,
+            name: "greaterthan",
+            normal: Some('>'),
+            ..GDEF
+        },
+        GlyphShape::Overbar => &Glyph {
+            shape: GlyphShape::Overbar,
+            name: "overbar",
+            // This character does not advance the carriage, so we use a
+            // combining character for it.
+            normal: Some('\u{0305}'), // U+0305, combining overline
+            superscript: None,
+            subscript: None,
+            advance: false,
+        },
+        GlyphShape::Square => &Glyph {
+            shape: GlyphShape::Square,
+            name: "square",
+            // This character does not advance the carriage, so instead of
+            // using a character like U+25A1 ('□'), we use a combining
+            // character.
+            normal: Some('\u{20DE}'), // U+20DE, combining enclosing square
+            subscript: None,
+            superscript: None,
+            advance: false,
+        },
+        // 0o14 is "READ IN"
+        //
+        // 0o15 is "BEGIN"
+        //
+        // 0o16 is "NO"
+        //
+        // 0o17 is "YES"
+        GlyphShape::n => &Glyph {
+            shape: GlyphShape::n,
+            name: "n",
+            normal: Some('n'),
+            superscript: Some('ⁿ'),
+            subscript: Some('ₙ'), // U+2099
+            ..GDEF
+        },
+        GlyphShape::SubsetOf => &Glyph {
+            shape: GlyphShape::SubsetOf,
+            name: "subsetof",
+            normal: Some('\u{2282}'), // Subset of, ⊂
+            ..GDEF
+        },
+        GlyphShape::Or => &Glyph {
+            shape: GlyphShape::Or,
+            name: "or",
+            normal: Some('∨'), // U+2228
+            ..GDEF
+        },
+        GlyphShape::q => &Glyph {
+            shape: GlyphShape::q,
+            name: "q",
+            normal: Some('q'),
+            superscript: None,
+            // U+107A5 is a subscript q, but this is not widely supported,
+            // so we don't use it.  Instead the user should use "@sub_q@".
+            subscript: None,
+            ..GDEF
+        },
+        GlyphShape::Gamma => &Glyph {
+            shape: GlyphShape::Gamma,
+            name: "gamma",
+            normal: Some('γ'), // U+03B3, Greek small letter gamma
+            superscript: Some('ᵞ'),
+            subscript: Some('ᵧ'),
+            ..GDEF
+        },
+        GlyphShape::t => &Glyph {
+            shape: GlyphShape::t,
+            name: "t",
+            normal: Some('t'),
+            superscript: Some('ᵗ'), // U+1D57
+            subscript: Some('ₜ'),   // U+209C
+            ..GDEF
+        },
+        GlyphShape::w => &Glyph {
+            shape: GlyphShape::w,
+            name: "w",
+            normal: Some('w'),
+            superscript: Some('ʷ'),
+            subscript: None,
+            ..GDEF
+        },
+        GlyphShape::x => &Glyph {
+            shape: GlyphShape::x,
+            name: "x",
+            normal: Some('x'),
+            superscript: Some('ˣ'),
+            subscript: Some('ₓ'), // U+2093
+            ..GDEF
+        },
+        GlyphShape::i => &Glyph {
+            shape: GlyphShape::i,
+            name: "i",
+            normal: Some('i'),
+            superscript: Some('ⁱ'),
+            subscript: Some('ᵢ'),
+            ..GDEF
+        },
+        GlyphShape::y => &Glyph {
+            shape: GlyphShape::y,
+            name: "y",
+            normal: Some('y'),
+            superscript: Some('ʸ'),
+            subscript: None,
+            ..GDEF
+        },
+        GlyphShape::z => &Glyph {
+            shape: GlyphShape::z,
+            name: "z",
+            normal: Some('z'),
+            subscript: None,
+            superscript: Some('ᶻ'),
+            ..GDEF
+        },
+        GlyphShape::Query => &Glyph {
+            shape: GlyphShape::Query, // A question mark.
+            name: "?",
+            normal: Some('?'),
+            superscript: Some('ˀ'), // dot is missing but it's the best we can do.
+            // U+FE56, "Small Question Mark" is not really a subscript
+            // character, but let's try it out.
+            subscript: Some('﹖'),
+            ..GDEF
+        },
+        GlyphShape::Union => &Glyph {
+            shape: GlyphShape::Union,
+            name: "union",
+            normal: Some('∪'),
+            superscript: None,
+            subscript: None,
+            ..GDEF
+        },
+        GlyphShape::Intersection => &Glyph {
+            shape: GlyphShape::Intersection,
+            name: "intersection",
+            normal: Some('\u{2229}'),
+            subscript: None,
+            superscript: None,
+            ..GDEF
+        },
+        GlyphShape::j => &Glyph {
+            shape: GlyphShape::j,
+            name: "j",
+            normal: Some('j'),
+            superscript: Some('ʲ'), // U+02B2
+            subscript: Some('ⱼ'),   // U+2C7C
+            ..GDEF
+        },
+        GlyphShape::k => &Glyph {
+            shape: GlyphShape::k,
+            name: "k",
+            normal: Some('k'),
+            superscript: Some('ᵏ'),
+            subscript: Some('ₖ'), // U+2096
+            ..GDEF
+        },
+        GlyphShape::Alpha => &Glyph {
+            shape: GlyphShape::Alpha,
+            name: "alpha",
+            normal: Some('α'), // U+03B1, alpha
+            // this is actually a Latin superscript alpha, but it will normally look the same.
+            superscript: Some('ᵅ'),
+            subscript: None,
+            ..GDEF
+        },
+        GlyphShape::Delta => &Glyph {
+            shape: GlyphShape::Delta,
+            name: "delta",
+            normal: Some('Δ'), // U+0395, capital delta
+            ..GDEF
+        },
+        GlyphShape::p => &Glyph {
+            shape: GlyphShape::p,
+            name: "p",
+            normal: Some('p'),
+            superscript: Some('ᵖ'),
+            subscript: Some('ₚ'), // U+209A
+            ..GDEF
+        },
+        GlyphShape::Epsilon => &Glyph {
+            shape: GlyphShape::Epsilon,
+            name: "eps",
+            normal: Some('ε'),      // U+03B5, Epsilon (not ∈, Element of)
+            superscript: Some('ᵋ'), // U+1D4B
+            subscript: None,
+            ..GDEF
+        },
+        GlyphShape::h => &Glyph {
+            shape: GlyphShape::h,
+            name: "h",
+            normal: Some('h'),
+            superscript: Some('ʰ'),
+            subscript: Some('ₕ'),
+            ..GDEF
+        },
+        GlyphShape::SupersetOf => &Glyph {
+            shape: GlyphShape::SupersetOf,
+            name: "sup",       // name aligns with Jurij's sub.py
+            normal: Some('⊃'), // U+2283, superset of
+            superscript: None,
+            subscript: None,
+            ..GDEF
+        },
+        GlyphShape::Beta => &Glyph {
+            shape: GlyphShape::Beta,
+            name: "beta",
+            normal: Some('β'),      // U+03B2, Greek beta symbol
+            superscript: Some('ᵝ'), // U+1D5D
+            subscript: Some('ᵦ'),   // U+1D66
+            ..GDEF
+        },
+        GlyphShape::And => &Glyph {
+            shape: GlyphShape::And,
+            name: "and",
+            normal: Some('∧'), // U+2227, Logical And
+            superscript: None,
+            subscript: None,
+            ..GDEF
+        },
+        // M4 writes XOR as a compound circled logical-OR glyph.  U+22BB is
+        // a readable Unicode and markup substitute for source input.
+        GlyphShape::Xor => &Glyph {
+            shape: GlyphShape::Xor,
+            name: "xor",
+            normal: Some('⊻'), // U+22BB, XOR
+            superscript: None,
+            subscript: None,
+            ..GDEF
+        },
+        GlyphShape::Lambda => &Glyph {
+            shape: GlyphShape::Lambda,
+            name: "lambda",
+            normal: Some('λ'), // U+3BB, Greek letter lambda
+            superscript: None,
+            subscript: None,
+            ..GDEF
+        },
+        GlyphShape::Tilde => &Glyph {
+            shape: GlyphShape::Tilde,
+            name: "tilde",
+            normal: Some('~'),
+            ..GDEF
+        },
+        GlyphShape::LeftBrace => &Glyph {
+            shape: GlyphShape::LeftBrace,
+            name: "leftbrace",
+            normal: Some('{'),
+            ..GDEF
+        },
+        GlyphShape::RightBrace => &Glyph {
+            shape: GlyphShape::RightBrace,
+            name: "rightbrace",
+            normal: Some('}'),
+            ..GDEF
+        },
+        GlyphShape::IdenticalTo => &Glyph {
+            shape: GlyphShape::IdenticalTo,
+            name: "hamb",      // following Jurij's sub.py
+            normal: Some('≡'), // U+2261, Identical to (Jurij used ☰, U+2630, Trigram For Heaven)
+            ..GDEF
+        },
+        GlyphShape::Equals => &Glyph {
+            shape: GlyphShape::Equals,
+            name: "equals",
+            normal: Some('='),
+            subscript: Some('₌'),
+            ..GDEF
+        },
+        GlyphShape::Apostrophe => &Glyph {
+            shape: GlyphShape::Apostrophe,
+            name: "apostrophe",
+            normal: Some('\''),
+            ..GDEF
+        },
+        GlyphShape::Asterisk => &Glyph {
+            shape: GlyphShape::Asterisk,
+            name: "asterisk",
+            normal: Some('*'),
+            subscript: None,
+            superscript: None,
+            ..GDEF
+        },
+        // Code points 0o60 to 0o77 are non-graphinc characters.
+    }
+}
+
+#[test]
+fn test_glyph_from_shape_succeeds_for_all_glyph_shapes() {
+    for shape in ALL_GLYPH_SHAPES {
+        let glyph = glyph_from_shape(*shape);
+        assert_eq!(&glyph.shape, shape);
+    }
+}
 
 /// Symbols understood by the M4 assembler (other than compound
 /// symbols).
@@ -1394,7 +2265,7 @@ fn canonicalise_char(ch: char) -> char {
 }
 
 /// Convert a Unicode character into its `@...@` synonym.
-pub(crate) fn name_from_glyph(mut ch: char) -> Option<&'static str> {
+pub(crate) fn name_from_glyph_char(mut ch: char) -> Option<&'static str> {
     // TODO: do we need both this and glyph_from_name?
     ch = canonicalise_char(ch);
     ALL_GLYPHS
@@ -1418,6 +2289,56 @@ pub(crate) fn glyph_from_name(name: &str) -> Option<Elevated<&'static Glyph>> {
         .iter()
         .find(|g| g.name == glyph_base_name)
         .map(|g| elevate(script, g))
+}
+
+type GlyphWriterFunc = fn(&mut Formatter, &Glyph) -> fmt::Result;
+
+fn glyph_writer_func(script: Script) -> GlyphWriterFunc {
+    fn write_glyph_normal(f: &mut Formatter<'_>, g: &Glyph) -> fmt::Result {
+        match g.normal {
+            Some(ch) => f.write_char(ch),
+            None => write!(f, "@{}@", g.name),
+        }
+    }
+
+    fn write_glyph_sup(f: &mut Formatter<'_>, g: &Glyph) -> fmt::Result {
+        match g.superscript {
+            Some(ch) => f.write_char(ch),
+            None => write!(f, "@sup_{}@", g.name),
+        }
+    }
+
+    fn write_glyph_sub(f: &mut Formatter<'_>, g: &Glyph) -> fmt::Result {
+        match g.subscript {
+            Some(ch) => f.write_char(ch),
+            None => write!(f, "@sub_{}@", g.name),
+        }
+    }
+
+    match script {
+        Script::Super => write_glyph_sup,
+        Script::Normal => write_glyph_normal,
+        Script::Sub => write_glyph_sub,
+    }
+}
+
+impl Display for Elevated<GlyphShape> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let writer_fn = glyph_writer_func(self.script);
+        let glyph: &Glyph = glyph_from_shape(self.inner);
+        writer_fn(f, glyph)
+    }
+}
+
+impl Display for Elevated<&[GlyphShape]> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let writer_fn = glyph_writer_func(self.script);
+        for shape in self.inner {
+            let glyph: &Glyph = glyph_from_shape(*shape);
+            writer_fn(f, glyph)?;
+        }
+        Ok(())
+    }
 }
 
 /// Return true if this character is allowed in a symex (symbol name).

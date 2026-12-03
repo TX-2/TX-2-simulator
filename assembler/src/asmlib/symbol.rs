@@ -10,6 +10,9 @@ use std::hash::{Hash, Hasher};
 use base::charset::Script;
 
 use super::ast::Origin;
+use super::glyph::{
+    self, CarriageMovement, Glyph, GlyphShape, char_to_elevated_glyph, glyph_from_shape,
+};
 use super::span::Spanned;
 #[cfg(test)]
 use super::span::span;
@@ -19,12 +22,23 @@ use super::types::BlockIdentifier;
 #[derive(Clone, Eq, PartialOrd, Ord)]
 pub struct SymbolName {
     pub(crate) canonical: String,
-    // pub(crate) as_used: String,
+    pub(crate) glyphs: Vec<GlyphShape>,
 }
 
 impl From<String> for SymbolName {
     fn from(s: String) -> SymbolName {
-        SymbolName { canonical: s }
+        SymbolName {
+            glyphs: s
+                .chars()
+                .map(|ch: char| {
+                    char_to_elevated_glyph(ch)
+                        .expect("should not use this function for uncontrolled Unicode input")
+                        .get()
+                        .shape
+                })
+                .collect(),
+            canonical: s,
+        }
     }
 }
 
@@ -55,6 +69,170 @@ impl PartialEq for SymbolName {
 impl Hash for SymbolName {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.canonical.hash(state);
+    }
+}
+
+impl SymbolName {
+    pub(crate) fn canonical(&self) -> &str {
+        &self.canonical
+    }
+
+    pub(crate) fn append(&mut self, other: &mut SymbolName) {
+        self.canonical.push_str(&other.canonical);
+        self.glyphs.append(&mut other.glyphs);
+    }
+
+    pub(crate) fn from_glyph_sequence(glyphs: Vec<GlyphShape>) -> SymbolName {
+        fn append_glyph_name(mut s: String, g: GlyphShape) -> String {
+            let glyph = glyph_from_shape(g);
+            if let Some(ch) = glyph.normal {
+                s.push(ch);
+            } else {
+                s.push('@');
+                s.push_str(glyph.name);
+                s.push('@');
+            }
+            s
+        }
+        let canonical: String = glyphs
+            .iter()
+            .filter(|g| **g != GlyphShape::Space)
+            .fold(String::new(), |s, g| append_glyph_name(s, *g));
+        SymbolName { canonical, glyphs }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_pairs(input: &[(char, GlyphShape)]) -> SymbolName {
+        let canonical: String = input.iter().map(|(c, _)| *c).collect();
+        let glyphs: Vec<GlyphShape> = input.iter().map(|(_, shape)| *shape).collect();
+        SymbolName { canonical, glyphs }
+    }
+}
+
+/// Describes the breaking of one of the rules from the TX-2 Users
+/// Handbook, section 6-2.3 item 7 (compound characters).
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub(crate) enum CompoundCharacterRuleBroken {
+    MaxOneBackspace,
+    TwoOrThreeCharacters,
+    // The only way to get a circled ∨ is to use something like
+    // @circle@@and@, but @and@ is not allowed in a symex.
+    // So there seem to be no way to break the rule prohibiting
+    // circled +,- or ∨.
+}
+
+impl Display for CompoundCharacterRuleBroken {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        const CITATION: &str = "section 6-2.3 of the TX-2 Users Handbook";
+
+        match self {
+            CompoundCharacterRuleBroken::MaxOneBackspace => {
+                write!(f, "only one backspace is allowed; see {CITATION}")
+            }
+            CompoundCharacterRuleBroken::TwoOrThreeCharacters => {
+                write!(f, "two or three characters only; see {CITATION}")
+            }
+        }
+    }
+}
+
+/// Describes additional validation rules we apply beyond the rules
+/// described in the TX-2 Users Handbook, section 6-2.3 item 7
+/// (compound characters).
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub(crate) enum SymexNameImplementationRestriction {
+    CannotBeginWithBackspace,
+    CannotEndWithBackspace,
+}
+
+impl Display for SymexNameImplementationRestriction {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            SymexNameImplementationRestriction::CannotBeginWithBackspace => {
+                write!(f, "symex names may not begin with a backspace")
+            }
+            SymexNameImplementationRestriction::CannotEndWithBackspace => {
+                write!(f, "symex names may not end with a backspace")
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub(crate) enum BadSymexName {
+    /// We broke a rule on compound characters.
+    Compound(CompoundCharacterRuleBroken),
+    /// We used a symbol not allowed in a Symex.
+    ProhibitedGlyph(GlyphShape),
+    /// Some other implementation restrictiopn
+    ImplementationRestriction(SymexNameImplementationRestriction),
+}
+
+impl Error for BadSymexName {}
+
+impl Display for BadSymexName {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            BadSymexName::Compound(e) => write!(f, "{e}"),
+            BadSymexName::ProhibitedGlyph(shape) => {
+                match glyph_from_shape(*shape) {
+                    Glyph {
+                        normal: None, name, ..
+                    } => {
+                        write!(f, "{name}")?;
+                    }
+                    Glyph {
+                        normal: Some(ch), ..
+                    } => {
+                        write!(f, "{ch}")?;
+                    }
+                }
+                f.write_str(" is not permitted to occur in a symex name (see section 6-2.3 item 6 in the TX-2 Users Handbook)")
+            }
+            BadSymexName::ImplementationRestriction(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+pub(crate) fn check_symex_name_requirements(glyphs: &[GlyphShape]) -> Result<(), BadSymexName> {
+    let mut has_compound_char = false;
+    let mut backspace_count: usize = 0;
+
+    for (pos, g) in glyphs.iter().enumerate() {
+        if !glyph::is_allowed_in_symex(*g) {
+            return Err(BadSymexName::ProhibitedGlyph(*g));
+        }
+        match g.carriage_movement() {
+            CarriageMovement::Right => (),
+            CarriageMovement::Left => {
+                assert_eq!(g, &GlyphShape::Backspace);
+                has_compound_char = true;
+                backspace_count += 1;
+                if backspace_count > 1 {
+                    return Err(BadSymexName::Compound(
+                        CompoundCharacterRuleBroken::MaxOneBackspace,
+                    ));
+                }
+                if pos == 0 {
+                    return Err(BadSymexName::ImplementationRestriction(
+                        SymexNameImplementationRestriction::CannotBeginWithBackspace,
+                    ));
+                } else if pos + 1 == glyphs.len() {
+                    return Err(BadSymexName::ImplementationRestriction(
+                        SymexNameImplementationRestriction::CannotEndWithBackspace,
+                    ));
+                }
+            }
+            CarriageMovement::Static => {
+                has_compound_char = true;
+            }
+        }
+    }
+    match (has_compound_char, glyphs.len()) {
+        (false, _) | (true, 2 | 3) => Ok(()),
+        (true, _) => Err(BadSymexName::Compound(
+            CompoundCharacterRuleBroken::TwoOrThreeCharacters,
+        )),
     }
 }
 

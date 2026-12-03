@@ -495,15 +495,41 @@ fn test_parse_multi_syllable_symex() {
 }
 
 #[test]
+fn test_symex_rejects_circled_compound_chars() {
+    let parse_one_symex = parse_symex(SymexSyllableRule::Multiple, Script::Normal);
+    let input = "@circle@@circle@@circle@Z";
+    let result = parse_with(input, parse_one_symex, no_state_setup);
+    match result {
+        Ok(symbol) => {
+            panic!("expected parse to fail, but it succeeded and returned {symbol:?}");
+        }
+        Err(errors) => match errors.as_slice() {
+            [one] => {
+                assert!(
+                    one.to_string().contains("two or three characters only"),
+                    "error message should state that the symbolic expression has the wrong number of characters: {one}"
+                );
+            }
+            other => {
+                panic!(
+                    "expected parsing of {input} to fail with exactly one error but got {}:  {other:?}",
+                    other.len()
+                );
+            }
+        },
+    }
+}
+
+#[test]
 fn test_parse_single_multi_syllable_symex() {
     // Here we deliberately do not use .repeated().
     let parser = parse_multi_syllable_symex(SymexSyllableRule::Multiple, Script::Normal);
 
     let symex1 = parse_successfully_with("Q", &parser, no_state_setup);
-    assert_eq!(symex1, "Q");
+    assert_eq!(symex1, SymbolName::from("Q"));
 
     let symex2 = parse_successfully_with("Q ** comment", &parser, no_state_setup);
-    assert_eq!(symex2, "Q");
+    assert_eq!(symex2, SymbolName::from("Q"));
 }
 
 #[test]
@@ -775,9 +801,7 @@ fn test_manuscript_with_single_syllable_tag() {
                     local_symbols: None,
                     instructions: vec![TaggedProgramInstruction::single(
                         vec![Tag {
-                            name: SymbolName {
-                                canonical: "START4".to_string(),
-                            },
+                            name: SymbolName::from("START4"),
                             span: span(0..6),
                         }],
                         HoldBit::Unspecified,
@@ -810,15 +834,11 @@ fn test_manuscript_with_multiple_tags() {
                     instructions: vec![TaggedProgramInstruction::single(
                         vec![
                             Tag {
-                                name: SymbolName {
-                                    canonical: "START4".to_string(),
-                                },
+                                name: SymbolName::from("START4"),
                                 span: span(0..6),
                             },
                             Tag {
-                                name: SymbolName {
-                                    canonical: "START5".to_string(),
-                                },
+                                name: SymbolName::from("START5"),
                                 span: span(10..16),
                             },
                         ],
@@ -887,9 +907,7 @@ fn test_arrow() {
         TaggedProgramInstruction {
             span: span(0..6),
             tags: vec![Tag {
-                name: SymbolName {
-                    canonical: "FOO".to_string()
-                },
+                name: SymbolName::from("FOO"),
                 span: span(0..3),
             }],
             instruction: UntaggedProgramInstruction::from(OneOrMore::new(CommaDelimitedFragment {
@@ -908,9 +926,7 @@ fn test_arrow() {
         TaggedProgramInstruction {
             span: span(0..9),
             tags: vec![Tag {
-                name: SymbolName {
-                    canonical: "BAR".to_string(),
-                },
+                name: SymbolName::from("BAR"),
                 span: span(0..3),
             }],
             instruction: UntaggedProgramInstruction::from(OneOrMore::new(CommaDelimitedFragment {
@@ -932,9 +948,7 @@ fn test_multi_syllable_tag() {
         parse_tagged_instruction("CODE HERE->205 "),
         TaggedProgramInstruction::single(
             vec![Tag {
-                name: SymbolName {
-                    canonical: "CODEHERE".to_string(),
-                },
+                name: SymbolName::from("CODEHERE"),
                 span: span(0..9),
             }],
             HoldBit::Unspecified,
@@ -983,9 +997,7 @@ fn test_manuscript_with_multi_syllable_tag() {
                     local_symbols: None,
                     instructions: vec![TaggedProgramInstruction::single(
                         vec![Tag {
-                            name: SymbolName {
-                                canonical: "CODEHERE".to_string(),
-                            },
+                            name: SymbolName::from("CODEHERE"),
                             span: span(0..9),
                         }],
                         HoldBit::Unspecified,
@@ -1018,9 +1030,7 @@ fn test_manuscript_line_with_real_arrow_tag() {
         parse_successfully_with(INPUT, manuscript_line(&g), no_state_setup),
         ManuscriptLine::StatementOnly(TaggedProgramInstruction::single(
             vec![Tag {
-                name: SymbolName {
-                    canonical: "HERE".to_string(),
-                },
+                name: SymbolName::from("HERE"),
                 span: span(0..4),
             }],
             HoldBit::Unspecified,
@@ -1044,9 +1054,7 @@ fn test_manuscript_with_real_arrow_tag() {
                     local_symbols: None,
                     instructions: vec![TaggedProgramInstruction::single(
                         vec![Tag {
-                            name: SymbolName {
-                                canonical: "HERE".to_string(),
-                            },
+                            name: SymbolName::from("HERE"),
                             span: span(0..4),
                         }],
                         HoldBit::Unspecified,
@@ -1378,7 +1386,7 @@ fn test_multi_syllable_symex() {
             parse_multi_syllable_symex(SymexSyllableRule::Multiple, Script::Normal),
             no_state_setup
         ),
-        "FOO"
+        SymbolName::from("FOO")
     );
     assert_eq!(
         parse_successfully_with(
@@ -1386,7 +1394,7 @@ fn test_multi_syllable_symex() {
             parse_multi_syllable_symex(SymexSyllableRule::Multiple, Script::Normal),
             no_state_setup
         ),
-        "FOOBAR"
+        SymbolName::from("FOOBAR"),
     );
     assert_eq!(
         parse_successfully_with(
@@ -1394,7 +1402,7 @@ fn test_multi_syllable_symex() {
             parse_multi_syllable_symex(SymexSyllableRule::Multiple, Script::Normal),
             no_state_setup
         ),
-        "FOOBAR"
+        SymbolName::from("FOOBAR"),
     );
 }
 
@@ -1448,54 +1456,118 @@ fn test_end_of_line() {
 /// converter are correctly understood.
 #[test]
 fn test_subs() {
-    fn check(input: &str, expected: &str) {
-        let got = parse_successfully_with(
+    fn check(input: &str, expected: &SymbolName) {
+        let got: SymbolName = parse_successfully_with(
             input,
             parse_multi_syllable_symex(SymexSyllableRule::Multiple, Script::Normal),
             no_state_setup,
         );
         assert_eq!(
-            got, expected,
+            &got, expected,
             "Parsing '{input}' with parse_multi_syllable_symex, expected '{expected}', got '{got}'"
         );
     }
 
-    check("@beta@", "β");
-    check("@gamma@", "γ");
-    check("@alpha@", "α");
-    check("@delta@", "Δ");
-    check("@eps@", "ε");
-    check("@lambda@", "λ");
-    for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".chars() {
+    check(
+        "@beta@",
+        &SymbolName::from_pairs(&[('β', GlyphShape::Beta)]),
+    );
+    check(
+        "@gamma@",
+        &SymbolName::from_pairs(&[('γ', GlyphShape::Gamma)]),
+    );
+    check(
+        "@alpha@",
+        &SymbolName::from_pairs(&[('α', GlyphShape::Alpha)]),
+    );
+    check(
+        "@delta@",
+        &SymbolName::from_pairs(&[('Δ', GlyphShape::Delta)]),
+    );
+    check(
+        "@eps@",
+        &SymbolName::from_pairs(&[('ε', GlyphShape::Epsilon)]),
+    );
+    check(
+        "@lambda@",
+        &SymbolName::from_pairs(&[('λ', GlyphShape::Lambda)]),
+    );
+    for (ch, expected_shape) in [
+        ('A', GlyphShape::A),
+        ('B', GlyphShape::B),
+        ('C', GlyphShape::C),
+        ('D', GlyphShape::D),
+        ('E', GlyphShape::E),
+    ] {
         // We use a leading X here to avoid collisions with register
         // names.
-        let s = format!("X{ch}");
-        check(&s, &s);
+        let input: String = format!("X{ch}");
+        let expected = SymbolName::from_pairs(&[('X', GlyphShape::X), (ch, expected_shape)]);
+        check(&input, &expected);
+    }
+    for (ch, shape) in [
+        ('F', GlyphShape::F),
+        ('G', GlyphShape::G),
+        ('H', GlyphShape::H),
+        ('I', GlyphShape::I),
+        ('J', GlyphShape::J),
+        ('K', GlyphShape::K),
+        ('L', GlyphShape::L),
+        ('M', GlyphShape::M),
+        ('N', GlyphShape::N),
+        ('O', GlyphShape::O),
+        ('P', GlyphShape::P),
+        ('Q', GlyphShape::Q),
+        ('R', GlyphShape::R),
+        ('S', GlyphShape::S),
+        ('T', GlyphShape::T),
+        ('U', GlyphShape::U),
+        ('V', GlyphShape::V),
+        ('W', GlyphShape::W),
+        ('X', GlyphShape::X),
+        ('Y', GlyphShape::Y),
+        ('Z', GlyphShape::Z),
+        ('0', GlyphShape::Digit0),
+        ('1', GlyphShape::Digit1),
+        ('2', GlyphShape::Digit2),
+        ('3', GlyphShape::Digit3),
+        ('4', GlyphShape::Digit4),
+        ('5', GlyphShape::Digit5),
+        ('6', GlyphShape::Digit6),
+        ('7', GlyphShape::Digit7),
+        ('8', GlyphShape::Digit8),
+        ('9', GlyphShape::Digit9),
+    ] {
+        let input = format!("{ch}");
+        check(&input, &SymbolName::from_pairs(&[(ch, shape)]));
     }
     // @dot@ expands to a center dot, not a full stop as in Jurij's script.
-    check("@dot@", "·");
+    check(
+        "@dot@",
+        &SymbolName::from_pairs(&[('\u{00B7}', GlyphShape::Dot)]),
+    );
     // untested: @+@, @hamb@, @times@, @arr@, @hand@, @pipe@, @rect_dash@, @circled_v@, @sup@, @minus@
 }
 
 #[test]
 fn test_greek_letters() {
-    fn check(input: &str) {
+    fn check(input: &str, expected: &SymbolName) {
         let got = parse_successfully_with(
             input,
             parse_multi_syllable_symex(SymexSyllableRule::Multiple, Script::Normal),
             no_state_setup,
         );
         assert_eq!(
-            got, input,
-            "Parsing '{input}' with parse_multi_syllable_symex, expected '{input}', got '{got}'"
+            &got, expected,
+            "Parsing '{input}' with parse_multi_syllable_symex, expected '{expected:?}', got '{got:?}'"
         );
     }
-    check("β");
-    check("γ");
-    check("α");
-    check("Δ");
-    check("ε");
-    check("λ");
+    check("β", &SymbolName::from_pairs(&[('β', GlyphShape::Beta)]));
+    check("γ", &SymbolName::from_pairs(&[('γ', GlyphShape::Gamma)]));
+    check("α", &SymbolName::from_pairs(&[('α', GlyphShape::Alpha)]));
+    check("Δ", &SymbolName::from_pairs(&[('Δ', GlyphShape::Delta)]));
+    check("ε", &SymbolName::from_pairs(&[('ε', GlyphShape::Epsilon)]));
+    check("λ", &SymbolName::from_pairs(&[('λ', GlyphShape::Lambda)]));
 }
 
 #[test]
@@ -1749,7 +1821,7 @@ fn test_double_pipe_config_expression_disallows_spaces() {
         .is_ok()
     );
 
-    // Now we verify that a similae expression with spaces is
+    // Now we verify that a similar expression with spaces is
     // rejected:
     let input_qy_spaced = "‖-(Q × 2) Y";
     assert_eq!(input_qy_spaced.len(), 14);
@@ -2527,9 +2599,7 @@ fn test_mnemonic_suz() {
         TaggedProgramInstruction {
             span: span(0..19),
             tags: vec![Tag {
-                name: SymbolName {
-                    canonical: "START".to_string()
-                },
+                name: SymbolName::from("START"),
                 span: span(0..5),
             }],
             instruction: UntaggedProgramInstruction::from(OneOrMore::with_tail(
@@ -2569,6 +2639,32 @@ fn test_opcode_to_literal() {
             span(0..3)
         ),
         LiteralValue::from((span(0..3), Script::Normal, u36!(0o121_700_000_000)))
+    );
+}
+
+#[test]
+fn symbol_or_literal_accepts_normal_digits_as_literal() {
+    assert_eq!(
+        parse_successfully_with("402", symbol_or_literal(Script::Normal), no_state_setup),
+        SymbolOrLiteral::Literal(LiteralValue::from((
+            span(0..3),
+            Script::Normal,
+            u36!(0o402),
+        )))
+    );
+}
+
+#[test]
+fn symbol_or_literal_accepts_superscript_digits_as_literal() {
+    assert_eq!(
+        parse_successfully_with(
+            "@sup_4@@sup_0@",
+            symbol_or_literal(Script::Super),
+            no_state_setup
+        ),
+        SymbolOrLiteral::Literal(LiteralValue::from(
+            (span(0..14), Script::Super, u36!(0o40),)
+        ))
     );
 }
 

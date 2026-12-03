@@ -125,7 +125,7 @@ fn write_glyph_name(f: &mut Formatter<'_>, elevation: Script, ch: char) -> fmt::
         Script::Super => "sup_",
         Script::Normal => "",
     };
-    let name: &'static str = match glyph::name_from_glyph(ch) {
+    let name: &'static str = match glyph::name_from_glyph_char(ch) {
         Some(n) => n,
         None => {
             panic!("There is no glyph name for character '{ch}'");

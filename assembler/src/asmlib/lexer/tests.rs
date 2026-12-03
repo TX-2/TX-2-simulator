@@ -217,6 +217,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "0".to_string(),
+                glyphs: vec![GlyphShape::Digit0],
                 has_trailing_dot: false
             }
         )])
@@ -227,6 +228,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "1".to_string(),
+                glyphs: vec![GlyphShape::Digit1],
                 has_trailing_dot: false
             }
         )])
@@ -237,6 +239,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "2".to_string(),
+                glyphs: vec![GlyphShape::Digit2],
                 has_trailing_dot: false
             }
         )])
@@ -247,6 +250,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "3".to_string(),
+                glyphs: vec![GlyphShape::Digit3],
                 has_trailing_dot: false
             }
         )])
@@ -257,6 +261,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "4".to_string(),
+                glyphs: vec![GlyphShape::Digit4],
                 has_trailing_dot: false
             }
         )])
@@ -267,6 +272,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "5".to_string(),
+                glyphs: vec![GlyphShape::Digit5],
                 has_trailing_dot: false
             }
         )])
@@ -277,6 +283,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "6".to_string(),
+                glyphs: vec![GlyphShape::Digit6],
                 has_trailing_dot: false
             }
         )])
@@ -287,6 +294,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "7".to_string(),
+                glyphs: vec![GlyphShape::Digit7],
                 has_trailing_dot: false
             }
         )])
@@ -297,6 +305,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "8".to_string(),
+                glyphs: vec![GlyphShape::Digit8],
                 has_trailing_dot: false
             }
         )])
@@ -307,6 +316,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "9".to_string(),
+                glyphs: vec![GlyphShape::Digit9],
                 has_trailing_dot: false
             }
         )])
@@ -317,6 +327,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "10".to_string(),
+                glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit0],
                 has_trailing_dot: false
             }
         )])
@@ -327,6 +338,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "11".to_string(),
+                glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit1],
                 has_trailing_dot: false
             }
         )])
@@ -337,6 +349,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "12".to_string(),
+                glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit2],
                 has_trailing_dot: false
             }
         )])
@@ -347,6 +360,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "13".to_string(),
+                glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit3],
                 has_trailing_dot: false
             }
         )])
@@ -357,6 +371,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "14".to_string(),
+                glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit4],
                 has_trailing_dot: false
             }
         )])
@@ -367,6 +382,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "15".to_string(),
+                glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit5],
                 has_trailing_dot: false
             }
         )])
@@ -377,6 +393,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "16".to_string(),
+                glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit6],
                 has_trailing_dot: false
             }
         )])
@@ -387,6 +404,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "17".to_string(),
+                glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit7],
                 has_trailing_dot: false
             }
         )])
@@ -397,6 +415,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "18".to_string(),
+                glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit8],
                 has_trailing_dot: false
             }
         )])
@@ -407,6 +426,7 @@ fn test_normal_digits() {
             Script::Normal,
             NumericLiteral {
                 digits: "19".to_string(),
+                glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit9],
                 has_trailing_dot: false
             }
         )])
@@ -424,6 +444,7 @@ fn test_arithemetic_expression_plus() {
                 Script::Normal,
                 NumericLiteral {
                     digits: "1".to_string(),
+                    glyphs: vec![GlyphShape::Digit1],
                     has_trailing_dot: false
                 }
             ),
@@ -432,6 +453,7 @@ fn test_arithemetic_expression_plus() {
                 Script::Normal,
                 NumericLiteral {
                     digits: "2".to_string(),
+                    glyphs: vec![GlyphShape::Digit2],
                     has_trailing_dot: false
                 }
             )
@@ -450,6 +472,7 @@ fn test_arithemetic_expression_minus() {
                 Script::Normal,
                 NumericLiteral {
                     digits: "2".to_string(),
+                    glyphs: vec![GlyphShape::Digit2],
                     has_trailing_dot: false
                 }
             ),
@@ -458,6 +481,7 @@ fn test_arithemetic_expression_minus() {
                 Script::Normal,
                 NumericLiteral {
                     digits: "1".to_string(),
+                    glyphs: vec![GlyphShape::Digit1],
                     has_trailing_dot: false
                 }
             )
@@ -475,6 +499,7 @@ fn test_normal_digits_sign() {
                 Script::Normal,
                 NumericLiteral {
                     digits: "1".to_string(),
+                    glyphs: vec![GlyphShape::Digit1],
                     has_trailing_dot: false
                 }
             )
@@ -488,6 +513,7 @@ fn test_normal_digits_sign() {
                 Script::Normal,
                 NumericLiteral {
                     digits: "209".to_string(),
+                    glyphs: vec![GlyphShape::Digit2, GlyphShape::Digit0, GlyphShape::Digit9],
                     has_trailing_dot: false
                 }
             )
@@ -503,6 +529,7 @@ fn test_normal_digits_trailing_dot_ascii() {
             Script::Normal,
             NumericLiteral {
                 digits: "20".to_string(),
+                glyphs: vec![GlyphShape::Digit2, GlyphShape::Digit0],
                 has_trailing_dot: true,
             }
         )])
@@ -514,6 +541,7 @@ fn test_normal_digits_trailing_dot_ascii() {
             Script::Normal,
             NumericLiteral {
                 digits: "12".to_string(),
+                glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit2],
                 has_trailing_dot: true,
             }
         )])
@@ -528,6 +556,7 @@ fn test_normal_digits_trailing_centre_dot() {
             Script::Normal,
             NumericLiteral {
                 digits: "20".to_string(),
+                glyphs: vec![GlyphShape::Digit2, GlyphShape::Digit0],
                 has_trailing_dot: true,
             }
         )])
@@ -538,6 +567,7 @@ fn test_normal_digits_trailing_centre_dot() {
             Script::Normal,
             NumericLiteral {
                 digits: "20".to_string(),
+                glyphs: vec![GlyphShape::Digit2, GlyphShape::Digit0],
                 has_trailing_dot: true,
             }
         )])
@@ -545,16 +575,34 @@ fn test_normal_digits_trailing_centre_dot() {
 }
 
 fn number_without_dot(n: &str) -> NumericLiteral {
+    let glyphs: Vec<GlyphShape> = n
+        .chars()
+        .map(|ch| match ch {
+            '0' => GlyphShape::Digit0,
+            '1' => GlyphShape::Digit1,
+            '2' => GlyphShape::Digit2,
+            '3' => GlyphShape::Digit3,
+            '4' => GlyphShape::Digit4,
+            '5' => GlyphShape::Digit5,
+            '6' => GlyphShape::Digit6,
+            '7' => GlyphShape::Digit7,
+            '8' => GlyphShape::Digit8,
+            '9' => GlyphShape::Digit9,
+            _ => unreachable!("unexpected character {ch}"),
+        })
+        .collect();
+
     NumericLiteral {
         digits: n.to_string(),
+        glyphs,
         has_trailing_dot: false,
     }
 }
 
 fn number_with_dot(n: &str) -> NumericLiteral {
     NumericLiteral {
-        digits: n.to_string(),
         has_trailing_dot: true,
+        ..number_without_dot(n)
     }
 }
 
@@ -635,13 +683,7 @@ fn test_subscript_numeric_literal_with_minus_sign() {
         scan_tokens_only("₋₄"),
         Ok(vec![
             Token::Minus(Script::Sub),
-            Token::Digits(
-                Script::Sub,
-                NumericLiteral {
-                    digits: "4".to_string(),
-                    has_trailing_dot: false,
-                }
-            )
+            Token::Digits(Script::Sub, number_without_dot("4"),)
         ])
     );
 }
@@ -652,13 +694,7 @@ fn test_subscript_numeric_literal_with_plus_sign() {
         scan_tokens_only("₊₄"),
         Ok(vec![
             Token::Plus(Script::Sub),
-            Token::Digits(
-                Script::Sub,
-                NumericLiteral {
-                    digits: "4".to_string(),
-                    has_trailing_dot: false,
-                }
-            )
+            Token::Digits(Script::Sub, number_without_dot("4"),)
         ])
     );
 }
@@ -727,13 +763,7 @@ fn test_superscript_sign_minus() {
         scan_tokens_only("\u{207B}\u{2074}"),
         Ok(vec![
             Token::Minus(Script::Super),
-            Token::Digits(
-                Script::Super,
-                NumericLiteral {
-                    digits: "4".to_string(),
-                    has_trailing_dot: false,
-                }
-            )
+            Token::Digits(Script::Super, number_without_dot("4"),)
         ])
     );
 }
@@ -744,38 +774,61 @@ fn test_superscript_sign_plus() {
         scan_tokens_only("\u{207A}\u{2074}"),
         Ok(vec![
             Token::Plus(Script::Super),
-            Token::Digits(
-                Script::Super,
-                NumericLiteral {
-                    digits: "4".to_string(),
-                    has_trailing_dot: false,
-                }
-            )
+            Token::Digits(Script::Super, number_without_dot("4"),)
         ])
     );
+}
+
+#[cfg(test)]
+fn symex_syllable_token(script: Script, name: &str) -> Token {
+    let shapes = name
+        .chars()
+        .map(|ch| {
+            char_to_elevated_glyph(ch)
+                .expect("should not use this function for uncontrolled Unicode input")
+                .get()
+                .shape
+        })
+        .collect();
+    Token::SymexSyllable(script, shapes)
+}
+
+#[cfg(test)]
+fn normal_symex_syllable_token(name: &str) -> Token {
+    symex_syllable_token(Script::Normal, name)
+}
+
+#[cfg(test)]
+fn super_symex_syllable_token(name: &str) -> Token {
+    symex_syllable_token(Script::Super, name)
+}
+
+#[cfg(test)]
+fn sub_symex_syllable_token(name: &str) -> Token {
+    symex_syllable_token(Script::Sub, name)
 }
 
 #[test]
 fn test_symex_one_syllable_ae_register_names() {
     assert_eq!(
         scan_tokens_only("A"),
-        Ok(vec![Token::SymexSyllable(Script::Normal, "A".to_string())])
+        Ok(vec![normal_symex_syllable_token("A")])
     );
     assert_eq!(
         scan_tokens_only("B"),
-        Ok(vec![Token::SymexSyllable(Script::Normal, "B".to_string())])
+        Ok(vec![normal_symex_syllable_token("B")])
     );
     assert_eq!(
         scan_tokens_only("C"),
-        Ok(vec![Token::SymexSyllable(Script::Normal, "C".to_string())])
+        Ok(vec![normal_symex_syllable_token("C")])
     );
     assert_eq!(
         scan_tokens_only("D"),
-        Ok(vec![Token::SymexSyllable(Script::Normal, "D".to_string())])
+        Ok(vec![normal_symex_syllable_token("D")])
     );
     assert_eq!(
         scan_tokens_only("E"),
-        Ok(vec![Token::SymexSyllable(Script::Normal, "E".to_string())])
+        Ok(vec![normal_symex_syllable_token("E")])
     );
 }
 
@@ -783,22 +836,19 @@ fn test_symex_one_syllable_ae_register_names() {
 fn test_symex_one_syllable_uppercase_normal() {
     assert_eq!(
         scan_tokens_only("A0"),
-        Ok(vec![Token::SymexSyllable(Script::Normal, "A0".to_string())])
+        Ok(vec![normal_symex_syllable_token("A0")])
     );
     assert_eq!(
         scan_tokens_only("A02"),
-        Ok(vec![Token::SymexSyllable(
-            Script::Normal,
-            "A02".to_string()
-        )])
+        Ok(vec![normal_symex_syllable_token("A02")])
     );
     assert_eq!(
         scan_tokens_only("BB"),
-        Ok(vec![Token::SymexSyllable(Script::Normal, "BB".to_string())])
+        Ok(vec![normal_symex_syllable_token("BB")])
     );
     assert_eq!(
         scan_tokens_only("CX"),
-        Ok(vec![Token::SymexSyllable(Script::Normal, "CX".to_string())])
+        Ok(vec![normal_symex_syllable_token("CX")])
     );
 }
 
@@ -806,17 +856,11 @@ fn test_symex_one_syllable_uppercase_normal() {
 fn test_symex_one_syllable_lowercase_normal() {
     assert_eq!(
         scan_tokens_only("xyz"),
-        Ok(vec![Token::SymexSyllable(
-            Script::Normal,
-            "xyz".to_string()
-        )])
+        Ok(vec![normal_symex_syllable_token("xyz")])
     );
     assert_eq!(
         scan_tokens_only("ijknpqtwxyz"),
-        Ok(vec![Token::SymexSyllable(
-            Script::Normal,
-            "ijknpqtwxyz".to_string()
-        )])
+        Ok(vec![normal_symex_syllable_token("ijknpqtwxyz")])
     );
 }
 
@@ -824,10 +868,7 @@ fn test_symex_one_syllable_lowercase_normal() {
 fn test_symex_one_syllable_greek() {
     assert_eq!(
         scan_tokens_only("βαγεΔλ"),
-        Ok(vec![Token::SymexSyllable(
-            Script::Normal,
-            "βαγεΔλ".to_string()
-        )])
+        Ok(vec![normal_symex_syllable_token("βαγεΔλ")])
     );
 }
 
@@ -854,16 +895,10 @@ fn test_equals() {
     assert_eq!(
         scan_tokens_only(input),
         Ok(vec![
-            Token::SymexSyllable(Script::Normal, "FOO".to_string()),
-            Token::SymexSyllable(Script::Normal, "BAR".to_string()),
+            normal_symex_syllable_token("FOO"),
+            normal_symex_syllable_token("BAR"),
             Token::Equals(Script::Normal),
-            Token::Digits(
-                Script::Normal,
-                NumericLiteral {
-                    digits: "1".to_string(),
-                    has_trailing_dot: false
-                }
-            ),
+            Token::Digits(Script::Normal, number_without_dot("1")),
             Token::Newline,
         ])
     );
@@ -874,7 +909,7 @@ fn test_pipe() {
     assert_eq!(
         scan_tokens_only("    START|"),
         Ok(vec![
-            Token::SymexSyllable(Script::Normal, "START".to_string()),
+            normal_symex_syllable_token("START"),
             Token::Pipe(Script::Normal),
         ])
     );
@@ -897,9 +932,9 @@ fn test_hold_does_not_combine_with_symex() {
     assert_eq!(
         scan_tokens_only("whx"),
         Ok(vec![
-            Token::SymexSyllable(Script::Normal, "w".to_string()),
+            normal_symex_syllable_token("w"),
             Token::Hold, // the h
-            Token::SymexSyllable(Script::Normal, "x".to_string()),
+            normal_symex_syllable_token("x"),
         ])
     );
 }
@@ -1269,93 +1304,92 @@ fn test_annotations_are_ignored() {
 
 #[test]
 fn test_superscript_symex_short() {
-    for (input, normal) in [
-        ("ᴬ", "A"),
-        ("@sup_A@", "A"),
-        ("ᴮ", "B"),
-        ("@sup_B@", "B"),
-        ("ꟲ", "C"), // U+A7F2
-        ("@sup_C@", "C"),
-        ("ᴰ", "D"),
-        ("@sup_D@", "D"),
-        ("@sup_E@", "E"),
-        ("ᴱ", "E"),
-        ("ꟳ", "F"),
-        ("@sup_F@", "F"),
-        ("@sup_G@", "G"),
-        ("ᴳ", "G"),
-        ("@sup_G@", "G"),
-        ("ᴴ", "H"),
-        ("@sup_H@", "H"),
-        ("ᴵ", "I"),
-        ("@sup_I@", "I"),
-        ("ᴶ", "J"),
-        ("@sup_J@", "J"),
-        ("ᴷ", "K"),
-        ("@sup_K@", "K"),
-        ("ᴸ", "L"),
-        ("@sup_L@", "L"),
-        ("ᴹ", "M"),
-        ("@sup_M@", "M"),
-        ("ᴺ", "N"),
-        ("@sup_N@", "N"),
-        ("ᴼ", "O"),
-        ("@sup_O@", "O"),
-        ("ᴾ", "P"),
-        ("@sup_P@", "P"),
-        ("ꟴ", "Q"),
-        ("@sup_Q@", "Q"),
-        ("ᴿ", "R"),
-        ("@sup_R@", "R"),
-        ("@sup_S@", "S"),
-        ("ᵀ", "T"),
-        ("@sup_T@", "T"),
-        ("ᵁ", "U"),
-        ("ⱽ", "V"),
-        ("@sup_V@", "V"),
-        ("ᵂ", "W"),
-        ("@sup_W@", "W"),
+    for (input, expected) in [
+        ("ᴬ", vec![GlyphShape::A]),
+        ("@sup_A@", vec![GlyphShape::A]),
+        ("ᴮ", vec![GlyphShape::B]),
+        ("@sup_B@", vec![GlyphShape::B]),
+        ("ꟲ", vec![GlyphShape::C]), // U+A7F2
+        ("@sup_C@", vec![GlyphShape::C]),
+        ("ᴰ", vec![GlyphShape::D]),
+        ("@sup_D@", vec![GlyphShape::D]),
+        ("@sup_E@", vec![GlyphShape::E]),
+        ("ᴱ", vec![GlyphShape::E]),
+        ("ꟳ", vec![GlyphShape::F]),
+        ("@sup_F@", vec![GlyphShape::F]),
+        ("@sup_G@", vec![GlyphShape::G]),
+        ("ᴳ", vec![GlyphShape::G]),
+        ("@sup_G@", vec![GlyphShape::G]),
+        ("ᴴ", vec![GlyphShape::H]),
+        ("@sup_H@", vec![GlyphShape::H]),
+        ("ᴵ", vec![GlyphShape::I]),
+        ("@sup_I@", vec![GlyphShape::I]),
+        ("ᴶ", vec![GlyphShape::J]),
+        ("@sup_J@", vec![GlyphShape::J]),
+        ("ᴷ", vec![GlyphShape::K]),
+        ("@sup_K@", vec![GlyphShape::K]),
+        ("ᴸ", vec![GlyphShape::L]),
+        ("@sup_L@", vec![GlyphShape::L]),
+        ("ᴹ", vec![GlyphShape::M]),
+        ("@sup_M@", vec![GlyphShape::M]),
+        ("ᴺ", vec![GlyphShape::N]),
+        ("@sup_N@", vec![GlyphShape::N]),
+        ("ᴼ", vec![GlyphShape::O]),
+        ("@sup_O@", vec![GlyphShape::O]),
+        ("ᴾ", vec![GlyphShape::P]),
+        ("@sup_P@", vec![GlyphShape::P]),
+        ("ꟴ", vec![GlyphShape::Q]),
+        ("@sup_Q@", vec![GlyphShape::Q]),
+        ("ᴿ", vec![GlyphShape::R]),
+        ("@sup_R@", vec![GlyphShape::R]),
+        ("@sup_S@", vec![GlyphShape::S]),
+        ("ᵀ", vec![GlyphShape::T]),
+        ("@sup_T@", vec![GlyphShape::T]),
+        ("ᵁ", vec![GlyphShape::U]),
+        ("ⱽ", vec![GlyphShape::V]),
+        ("@sup_V@", vec![GlyphShape::V]),
+        ("ᵂ", vec![GlyphShape::W]),
+        ("@sup_W@", vec![GlyphShape::W]),
         // We put a letter before digits so they don't get matched as
         // numeric literals.
-        ("@sup_X@\u{2070}", "X0"),
-        ("@sup_X@@sup_0@", "X0"),
-        ("@sup_X@\u{00B9}", "X1"),
-        ("@sup_X@@sup_1@", "X1"),
-        ("@sup_X@\u{00B2}", "X2"),
-        ("@sup_X@@sup_2@", "X2"),
-        ("@sup_X@\u{00B3}", "X3"),
-        ("@sup_X@@sup_3@", "X3"),
-        ("@sup_X@\u{2074}", "X4"),
-        ("@sup_X@@sup_4@", "X4"),
-        ("@sup_X@\u{2075}", "X5"),
-        ("@sup_X@@sup_5@", "X5"),
-        ("@sup_X@\u{2076}", "X6"),
-        ("@sup_X@@sup_6@", "X6"),
-        ("@sup_X@\u{2077}", "X7"),
-        ("@sup_X@@sup_7@", "X7"),
-        ("@sup_X@\u{2078}", "X8"),
-        ("@sup_X@@sup_8@", "X8"),
-        ("@sup_X@\u{2079}", "X9"),
-        ("@sup_X@@sup_9@", "X9"),
-        ("@sup_i@", "i"),
-        ("@sup_j@", "j"),
-        ("@sup_k@", "k"),
-        ("@sup_n@", "n"),
-        ("@sup_p@", "p"),
-        ("@sup_q@", "q"),
-        ("@sup_t@", "t"),
-        ("@sup_w@", "w"),
-        ("@sup_x@", "x"),
-        ("@sup_y@", "y"),
-        ("@sup_z@", "z"),
-        ("@sup_alpha@", "α"),
-        ("@sup_beta@", "β"),
-        ("@sup_gamma@", "γ"),
-        ("@sup_delta@", "Δ"),
-        ("@sup_eps@", "ε"),
-        ("@sup_lambda@", "λ"),
+        ("@sup_X@\u{2070}", vec![GlyphShape::X, GlyphShape::Digit0]),
+        ("@sup_X@@sup_0@", vec![GlyphShape::X, GlyphShape::Digit0]),
+        ("@sup_X@\u{00B9}", vec![GlyphShape::X, GlyphShape::Digit1]),
+        ("@sup_X@@sup_1@", vec![GlyphShape::X, GlyphShape::Digit1]),
+        ("@sup_X@\u{00B2}", vec![GlyphShape::X, GlyphShape::Digit2]),
+        ("@sup_X@@sup_2@", vec![GlyphShape::X, GlyphShape::Digit2]),
+        ("@sup_X@\u{00B3}", vec![GlyphShape::X, GlyphShape::Digit3]),
+        ("@sup_X@@sup_3@", vec![GlyphShape::X, GlyphShape::Digit3]),
+        ("@sup_X@\u{2074}", vec![GlyphShape::X, GlyphShape::Digit4]),
+        ("@sup_X@@sup_4@", vec![GlyphShape::X, GlyphShape::Digit4]),
+        ("@sup_X@\u{2075}", vec![GlyphShape::X, GlyphShape::Digit5]),
+        ("@sup_X@@sup_5@", vec![GlyphShape::X, GlyphShape::Digit5]),
+        ("@sup_X@\u{2076}", vec![GlyphShape::X, GlyphShape::Digit6]),
+        ("@sup_X@@sup_6@", vec![GlyphShape::X, GlyphShape::Digit6]),
+        ("@sup_X@\u{2077}", vec![GlyphShape::X, GlyphShape::Digit7]),
+        ("@sup_X@@sup_7@", vec![GlyphShape::X, GlyphShape::Digit7]),
+        ("@sup_X@\u{2078}", vec![GlyphShape::X, GlyphShape::Digit8]),
+        ("@sup_X@@sup_8@", vec![GlyphShape::X, GlyphShape::Digit8]),
+        ("@sup_X@\u{2079}", vec![GlyphShape::X, GlyphShape::Digit9]),
+        ("@sup_X@@sup_9@", vec![GlyphShape::X, GlyphShape::Digit9]),
+        ("@sup_i@", vec![GlyphShape::i]),
+        ("@sup_j@", vec![GlyphShape::j]),
+        ("@sup_k@", vec![GlyphShape::k]),
+        ("@sup_n@", vec![GlyphShape::n]),
+        ("@sup_p@", vec![GlyphShape::p]),
+        ("@sup_q@", vec![GlyphShape::q]),
+        ("@sup_t@", vec![GlyphShape::t]),
+        ("@sup_w@", vec![GlyphShape::w]),
+        ("@sup_x@", vec![GlyphShape::x]),
+        ("@sup_y@", vec![GlyphShape::y]),
+        ("@sup_z@", vec![GlyphShape::z]),
+        ("@sup_alpha@", vec![GlyphShape::Alpha]),
+        ("@sup_beta@", vec![GlyphShape::Beta]),
+        ("@sup_gamma@", vec![GlyphShape::Gamma]),
+        ("@sup_delta@", vec![GlyphShape::Delta]),
+        ("@sup_eps@", vec![GlyphShape::Epsilon]),
+        ("@sup_lambda@", vec![GlyphShape::Lambda]),
     ] {
-        let expected = normal.to_string();
         assert_eq!(
             scan_tokens_only(input),
             Ok(vec![Token::SymexSyllable(Script::Super, expected)]),
@@ -1378,7 +1412,7 @@ fn test_xdot() {
             //
             // See Users Handbook, section 6-2.3, "RULES FOR SYMEX
             // FORMATION".
-            Token::SymexSyllable(Script::Super, "X".to_string()),
+            super_symex_syllable_token("X"),
             Token::Dot(Script::Super)
         ]),
         "lexical analysis is incorrect for input '{input}'",
@@ -1391,10 +1425,7 @@ fn test_foo3() {
     let mut lex = Lexer::new(input);
 
     dbg!(&input[0..3]);
-    assert_eq!(
-        lex.next(),
-        Some(Token::SymexSyllable(Script::Normal, "FOO".to_string()))
-    );
+    assert_eq!(lex.next(), Some(normal_symex_syllable_token("FOO")));
     assert_eq!(lex.span(), 0..3);
 
     dbg!(&input[3..4]);
@@ -1404,13 +1435,7 @@ fn test_foo3() {
     dbg!(&input[4..7]);
     assert_eq!(
         lex.next(),
-        Some(Token::Digits(
-            Script::Sub,
-            NumericLiteral {
-                digits: "3".to_string(),
-                has_trailing_dot: false
-            }
-        ))
+        Some(Token::Digits(Script::Sub, number_without_dot("3"),))
     );
     // The key point about the next assertion is that slice indices
     // and spans are both byte positins, not character indexes.
@@ -1424,7 +1449,7 @@ fn test_xhash() {
     assert_eq!(
         scan_tokens_only(input),
         Ok(vec![
-            Token::SymexSyllable(Script::Super, "X".to_string()),
+            super_symex_syllable_token("X"),
             Token::Hash(Script::Super)
         ]),
         "lexical analysis is incorrect for input '{input}'",
@@ -1550,18 +1575,104 @@ fn test_superscript_symex_long() {
         )),
         Ok(vec![Token::SymexSyllable(
             Script::Super,
-            concat!(
-                "ABDEGHIJKLMNOPRTUVW",
-                "0123456789",
-                "αβγΔελ",
-                "CFQ",
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-                "0123456789",
-                "ijknpqtwxyz",
-                "ijknptwxyz",
-                "'"
-            )
-            .to_string()
+            vec![
+                GlyphShape::A,
+                GlyphShape::B,
+                GlyphShape::D,
+                GlyphShape::E,
+                GlyphShape::G,
+                GlyphShape::H,
+                GlyphShape::I,
+                GlyphShape::J,
+                GlyphShape::K,
+                GlyphShape::L,
+                GlyphShape::M,
+                GlyphShape::N,
+                GlyphShape::O,
+                GlyphShape::P,
+                GlyphShape::R,
+                GlyphShape::T,
+                GlyphShape::U,
+                GlyphShape::V,
+                GlyphShape::W,
+                GlyphShape::Digit0,
+                GlyphShape::Digit1,
+                GlyphShape::Digit2,
+                GlyphShape::Digit3,
+                GlyphShape::Digit4,
+                GlyphShape::Digit5,
+                GlyphShape::Digit6,
+                GlyphShape::Digit7,
+                GlyphShape::Digit8,
+                GlyphShape::Digit9,
+                GlyphShape::Alpha,
+                GlyphShape::Beta,
+                GlyphShape::Gamma,
+                GlyphShape::Delta,
+                GlyphShape::Epsilon,
+                GlyphShape::Lambda,
+                GlyphShape::C,
+                GlyphShape::F,
+                GlyphShape::Q,
+                GlyphShape::A,
+                GlyphShape::B,
+                GlyphShape::C,
+                GlyphShape::D,
+                GlyphShape::E,
+                GlyphShape::F,
+                GlyphShape::G,
+                GlyphShape::H,
+                GlyphShape::I,
+                GlyphShape::J,
+                GlyphShape::K,
+                GlyphShape::L,
+                GlyphShape::M,
+                GlyphShape::N,
+                GlyphShape::O,
+                GlyphShape::P,
+                GlyphShape::Q,
+                GlyphShape::R,
+                GlyphShape::S,
+                GlyphShape::T,
+                GlyphShape::U,
+                GlyphShape::V,
+                GlyphShape::W,
+                GlyphShape::X,
+                GlyphShape::Y,
+                GlyphShape::Z,
+                GlyphShape::Digit0,
+                GlyphShape::Digit1,
+                GlyphShape::Digit2,
+                GlyphShape::Digit3,
+                GlyphShape::Digit4,
+                GlyphShape::Digit5,
+                GlyphShape::Digit6,
+                GlyphShape::Digit7,
+                GlyphShape::Digit8,
+                GlyphShape::Digit9,
+                GlyphShape::i,
+                GlyphShape::j,
+                GlyphShape::k,
+                GlyphShape::n,
+                GlyphShape::p,
+                GlyphShape::q,
+                GlyphShape::t,
+                GlyphShape::w,
+                GlyphShape::x,
+                GlyphShape::y,
+                GlyphShape::z,
+                GlyphShape::i,
+                GlyphShape::j,
+                GlyphShape::k,
+                GlyphShape::n,
+                GlyphShape::p,
+                GlyphShape::t,
+                GlyphShape::w,
+                GlyphShape::x,
+                GlyphShape::y,
+                GlyphShape::z,
+                GlyphShape::Apostrophe
+            ]
         )])
     );
 }
@@ -1580,85 +1691,85 @@ fn test_subscript_symex_short() {
     // @sub_dot@ isn't in here.  We handle it in the parser because it
     // has multiple possible meanings (as a macro terminator, as a
     // component of a symex).
-    for (input, normal) in [
-        ("@sub_A@", "A"),
-        ("@sub_A@@sub_A@", "AA"),
-        ("@sub_B@", "B"),
-        ("@sub_C@", "C"),
-        ("@sub_D@", "D"),
-        ("@sub_E@", "E"),
-        ("@sub_F@", "F"),
-        ("@sub_G@", "G"),
-        ("@sub_G@", "G"),
-        ("@sub_H@", "H"),
-        ("@sub_I@", "I"),
-        ("@sub_J@", "J"),
-        ("@sub_K@", "K"),
-        ("@sub_L@", "L"),
-        ("@sub_M@", "M"),
-        ("@sub_N@", "N"),
-        ("@sub_O@", "O"),
-        ("@sub_P@", "P"),
-        ("@sub_Q@", "Q"),
-        ("@sub_R@", "R"),
-        ("@sub_S@", "S"),
-        ("@sub_T@", "T"),
-        ("@sub_U@", "U"),
-        ("@sub_V@", "V"),
-        ("@sub_W@", "W"),
-        ("@sub_i@", "i"),
-        ("@sub_j@", "j"),
-        ("@sub_k@", "k"),
-        ("@sub_n@", "n"),
-        ("@sub_p@", "p"),
-        ("@sub_q@", "q"),
-        ("@sub_t@", "t"),
-        ("@sub_w@", "w"),
-        ("@sub_x@", "x"),
-        ("@sub_y@", "y"),
-        ("@sub_z@", "z"),
-        ("@sub_alpha@", "α"),
-        ("@sub_beta@", "β"),
-        ("@sub_gamma@", "γ"),
-        ("@sub_delta@", "Δ"),
-        ("@sub_eps@", "ε"),
-        ("@sub_lambda@", "λ"),
+    use GlyphShape::*;
+    for (input, expected) in [
+        ("@sub_A@", vec![A]),
+        ("@sub_A@@sub_A@", vec![A, A]),
+        ("@sub_B@", vec![B]),
+        ("@sub_C@", vec![C]),
+        ("@sub_D@", vec![D]),
+        ("@sub_E@", vec![E]),
+        ("@sub_F@", vec![F]),
+        ("@sub_G@", vec![G]),
+        ("@sub_G@", vec![G]),
+        ("@sub_H@", vec![H]),
+        ("@sub_I@", vec![I]),
+        ("@sub_J@", vec![J]),
+        ("@sub_K@", vec![K]),
+        ("@sub_L@", vec![L]),
+        ("@sub_M@", vec![M]),
+        ("@sub_N@", vec![N]),
+        ("@sub_O@", vec![O]),
+        ("@sub_P@", vec![P]),
+        ("@sub_Q@", vec![Q]),
+        ("@sub_R@", vec![R]),
+        ("@sub_S@", vec![S]),
+        ("@sub_T@", vec![T]),
+        ("@sub_U@", vec![U]),
+        ("@sub_V@", vec![V]),
+        ("@sub_W@", vec![W]),
+        ("@sub_i@", vec![i]),
+        ("@sub_j@", vec![j]),
+        ("@sub_k@", vec![k]),
+        ("@sub_n@", vec![n]),
+        ("@sub_p@", vec![p]),
+        ("@sub_q@", vec![q]),
+        ("@sub_t@", vec![t]),
+        ("@sub_w@", vec![w]),
+        ("@sub_x@", vec![x]),
+        ("@sub_y@", vec![y]),
+        ("@sub_z@", vec![z]),
+        ("@sub_alpha@", vec![Alpha]),
+        ("@sub_beta@", vec![Beta]),
+        ("@sub_gamma@", vec![Gamma]),
+        ("@sub_delta@", vec![Delta]),
+        ("@sub_eps@", vec![Epsilon]),
+        ("@sub_lambda@", vec![Lambda]),
         // Prefix digits with something else so that the input doesn't
         // get matches as a literal.
         // Prefix digits with a letter to avoid lexing as
         // SubscriptDigits instead.
-        ("@sub_X@@sub_0@", "X0"),
-        ("@sub_X@@sub_1@", "X1"),
-        ("@sub_X@@sub_2@", "X2"),
-        ("@sub_X@@sub_3@", "X3"),
-        ("@sub_X@@sub_4@", "X4"),
-        ("@sub_X@@sub_5@", "X5"),
-        ("@sub_X@@sub_6@", "X6"),
-        ("@sub_X@@sub_7@", "X7"),
-        ("@sub_X@@sub_8@", "X8"),
-        ("@sub_X@@sub_9@", "X9"),
-        ("@sub_alpha@₀", "α0"),
-        ("@sub_alpha@₁", "α1"),
-        ("@sub_alpha@₂", "α2"),
-        ("@sub_alpha@₃", "α3"),
-        ("@sub_alpha@₄", "α4"),
-        ("@sub_alpha@₅", "α5"),
-        ("@sub_alpha@₆", "α6"),
-        ("@sub_alpha@₇", "α7"),
-        ("@sub_alpha@₈", "α8"),
-        ("@sub_alpha@₉", "α9"),
-        ("@sub_gamma@\u{2080}", "γ0"),
-        ("@sub_gamma@\u{2081}", "γ1"),
-        ("@sub_gamma@\u{2082}", "γ2"),
-        ("@sub_gamma@\u{2083}", "γ3"),
-        ("@sub_gamma@\u{2084}", "γ4"),
-        ("@sub_gamma@\u{2085}", "γ5"),
-        ("@sub_gamma@\u{2086}", "γ6"),
-        ("@sub_gamma@\u{2087}", "γ7"),
-        ("@sub_gamma@\u{2088}", "γ8"),
-        ("@sub_gamma@\u{2089}", "γ9"),
+        ("@sub_X@@sub_0@", vec![X, Digit0]),
+        ("@sub_X@@sub_1@", vec![X, Digit1]),
+        ("@sub_X@@sub_2@", vec![X, Digit2]),
+        ("@sub_X@@sub_3@", vec![X, Digit3]),
+        ("@sub_X@@sub_4@", vec![X, Digit4]),
+        ("@sub_X@@sub_5@", vec![X, Digit5]),
+        ("@sub_X@@sub_6@", vec![X, Digit6]),
+        ("@sub_X@@sub_7@", vec![X, Digit7]),
+        ("@sub_X@@sub_8@", vec![X, Digit8]),
+        ("@sub_X@@sub_9@", vec![X, Digit9]),
+        ("@sub_alpha@₀", vec![Alpha, Digit0]),
+        ("@sub_alpha@₁", vec![Alpha, Digit1]),
+        ("@sub_alpha@₂", vec![Alpha, Digit2]),
+        ("@sub_alpha@₃", vec![Alpha, Digit3]),
+        ("@sub_alpha@₄", vec![Alpha, Digit4]),
+        ("@sub_alpha@₅", vec![Alpha, Digit5]),
+        ("@sub_alpha@₆", vec![Alpha, Digit6]),
+        ("@sub_alpha@₇", vec![Alpha, Digit7]),
+        ("@sub_alpha@₈", vec![Alpha, Digit8]),
+        ("@sub_alpha@₉", vec![Alpha, Digit9]),
+        ("@sub_gamma@\u{2080}", vec![Gamma, Digit0]),
+        ("@sub_gamma@\u{2081}", vec![Gamma, Digit1]),
+        ("@sub_gamma@\u{2082}", vec![Gamma, Digit2]),
+        ("@sub_gamma@\u{2083}", vec![Gamma, Digit3]),
+        ("@sub_gamma@\u{2084}", vec![Gamma, Digit4]),
+        ("@sub_gamma@\u{2085}", vec![Gamma, Digit5]),
+        ("@sub_gamma@\u{2086}", vec![Gamma, Digit6]),
+        ("@sub_gamma@\u{2087}", vec![Gamma, Digit7]),
+        ("@sub_gamma@\u{2088}", vec![Gamma, Digit8]),
+        ("@sub_gamma@\u{2089}", vec![Gamma, Digit9]),
     ] {
-        let expected = normal.to_string();
         assert_eq!(
             scan_tokens_only(input),
             Ok(vec![Token::SymexSyllable(Script::Sub, expected)]),
@@ -1718,7 +1829,50 @@ fn test_subscript_symex_long() {
         )),
         Ok(vec![Token::SymexSyllable(
             Script::Sub,
-            concat!("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "αβγΔελ",).to_string()
+            vec![
+                GlyphShape::A,
+                GlyphShape::B,
+                GlyphShape::C,
+                GlyphShape::D,
+                GlyphShape::E,
+                GlyphShape::F,
+                GlyphShape::G,
+                GlyphShape::H,
+                GlyphShape::I,
+                GlyphShape::J,
+                GlyphShape::K,
+                GlyphShape::L,
+                GlyphShape::M,
+                GlyphShape::N,
+                GlyphShape::O,
+                GlyphShape::P,
+                GlyphShape::Q,
+                GlyphShape::R,
+                GlyphShape::S,
+                GlyphShape::T,
+                GlyphShape::U,
+                GlyphShape::V,
+                GlyphShape::W,
+                GlyphShape::X,
+                GlyphShape::Y,
+                GlyphShape::Z,
+                GlyphShape::Digit0,
+                GlyphShape::Digit1,
+                GlyphShape::Digit2,
+                GlyphShape::Digit3,
+                GlyphShape::Digit4,
+                GlyphShape::Digit5,
+                GlyphShape::Digit6,
+                GlyphShape::Digit7,
+                GlyphShape::Digit8,
+                GlyphShape::Digit9,
+                GlyphShape::Alpha,
+                GlyphShape::Beta,
+                GlyphShape::Gamma,
+                GlyphShape::Delta,
+                GlyphShape::Epsilon,
+                GlyphShape::Lambda,
+            ]
         )])
     );
 }
@@ -1737,20 +1891,8 @@ fn merge_makes_bit_selector() {
     let input = "@sub_4@@sub_dot@@sub_1@";
     assert_eq!(input.len(), 23);
 
-    let left = Token::Digits(
-        Script::Sub,
-        NumericLiteral {
-            digits: "4".to_string(),
-            has_trailing_dot: true,
-        },
-    );
-    let right = Token::Digits(
-        Script::Sub,
-        NumericLiteral {
-            digits: "1".to_string(),
-            has_trailing_dot: false,
-        },
-    );
+    let left = Token::Digits(Script::Sub, number_with_dot("4"));
+    let right = Token::Digits(Script::Sub, number_without_dot("1"));
     assert_eq!(
         merge_tokens((left, 0..16), (right, 16..23)),
         TokenMergeResult::Merged(
@@ -1769,7 +1911,13 @@ fn merge_another_dot_onto_bit_selector() {
     let right = Token::Dot(Script::Sub);
     assert_eq!(
         merge_tokens((left, 0..23), (right, 23..32)),
-        TokenMergeResult::Merged(Token::SymexSyllable(Script::Sub, "4·1·".to_string()), 0..32)
+        TokenMergeResult::Merged(
+            Token::SymexSyllable(
+                Script::Sub,
+                vec![GlyphShape::Digit4, GlyphShape::Dot, GlyphShape::Digit1]
+            ),
+            0..32
+        )
     );
 }
 
@@ -1779,9 +1927,20 @@ fn merge_letter_onto_bit_selector() {
     assert_eq!(input.len(), 30);
 
     let left = Token::BitPosition(Script::Sub, "4".to_string(), "1".to_string());
-    let right = Token::SymexSyllable(Script::Sub, "C".to_string());
+    let right = sub_symex_syllable_token("C");
     assert_eq!(
         merge_tokens((left, 0..23), (right, 23..30)),
-        TokenMergeResult::Merged(Token::SymexSyllable(Script::Sub, "4·1C".to_string()), 0..30)
+        TokenMergeResult::Merged(
+            Token::SymexSyllable(
+                Script::Sub,
+                vec![
+                    GlyphShape::Digit4,
+                    GlyphShape::Dot,
+                    GlyphShape::Digit1,
+                    GlyphShape::C
+                ]
+            ),
+            0..30
+        )
     );
 }

@@ -12,19 +12,18 @@ use std::{
     str::CharIndices,
 };
 
-use base::{
-    Unsigned36Bit,
-    charset::{Script, subscript_char, superscript_char},
-    error::StringConversionFailed,
-};
+use base::{Unsigned36Bit, charset::Script, error::StringConversionFailed};
 
+#[cfg(test)]
+use super::symbol::CompoundCharacterRuleBroken;
 use super::{
     glyph::{
-        Elevated, Glyph, GlyphShape, Unrecognised, elevate, glyph_from_name, glyph_of_char,
-        is_allowed_in_symex,
+        Elevated, Glyph, GlyphShape, Unrecognised, char_to_elevated_glyph, elevate,
+        glyph_from_name, is_allowed_in_symex,
     },
     parser::helpers,
     state::NumeralMode,
+    symbol::{BadSymexName, check_symex_name_requirements},
 };
 
 #[cfg(test)]
@@ -42,6 +41,9 @@ pub(crate) const DOT_STR: &str = "·";
 pub(crate) struct NumericLiteral {
     /// The digits comprising the literal.
     digits: String,
+
+    // The glyph shapes actually used.
+    glyphs: Vec<GlyphShape>,
 
     /// Indicates that the literal has a trailing dot.
     ///
@@ -77,14 +79,17 @@ impl NumericLiteral {
     pub(crate) fn append_digits_of_literal(&mut self, other: &NumericLiteral) {
         assert!(!other.has_trailing_dot);
         self.digits.push_str(&other.digits);
+        for g in &other.glyphs {
+            self.glyphs.push(*g);
+        }
     }
 
     pub(crate) fn has_trailing_dot(&self) -> bool {
         self.has_trailing_dot
     }
 
-    pub(crate) fn take_digits(self) -> String {
-        self.digits
+    pub(crate) fn take_glyphs(self) -> Vec<GlyphShape> {
+        self.glyphs
     }
 }
 
@@ -97,6 +102,7 @@ pub(crate) enum ErrorTokenKind {
     /// command is not implemented.
     Tab,
     UnrecognisedGlyph(Unrecognised),
+    InvalidSymex(BadSymexName),
 }
 
 impl Display for ErrorTokenKind {
@@ -115,6 +121,9 @@ impl Display for ErrorTokenKind {
                 f.write_str(LONG_MSG)
             }
             ErrorTokenKind::UnrecognisedGlyph(e) => write!(f, "{e}"),
+            ErrorTokenKind::InvalidSymex(broken_rule) => {
+                write!(f, "invalid compound character ({broken_rule})")
+            }
         }
     }
 }
@@ -196,11 +205,11 @@ pub(crate) enum Token {
     /// are given in the TX-2 Users Handbook, section 6-3.2, "RULES
     /// FOR SYMEX FORMATION".
     ///
-    /// We so not accept dot as part of this token becuase it behaves
+    /// We do not accept dot as part of this token becuase it behaves
     /// differently in some circumstances (it is a macro terminator).
     /// However it is part of a valid symex also, and so we will need
     /// to parse it as such.
-    SymexSyllable(Script, String),
+    SymexSyllable(Script, Vec<GlyphShape>),
 
     // If change the representation of the dot in the token
     // definition, please also change DOT_CHAR.
@@ -272,37 +281,7 @@ impl Display for Token {
                 write!(f, "{q_string}{dotname}{bit_string}")
             }
             Token::SymexSyllable(script, name) => {
-                #[allow(clippy::unnecessary_wraps)]
-                fn nochange(ch: char) -> Result<char, ()> {
-                    Ok(ch)
-                }
-                fn convert_to_sup(ch: char) -> Result<char, ()> {
-                    superscript_char(ch).map_err(|_| ())
-                }
-                fn convert_to_sub(ch: char) -> Result<char, ()> {
-                    subscript_char(ch).map_err(|_| ())
-                }
-                type Transformer = fn(char) -> Result<char, ()>;
-                let (prefix, transform): (&'static str, Transformer) = match script {
-                    Script::Super => ("super_", convert_to_sup),
-                    Script::Normal => ("", nochange),
-                    Script::Sub => ("sub_", convert_to_sub),
-                };
-                for ch in name.chars() {
-                    match transform(ch) {
-                        Ok(sup_ch) => f.write_char(sup_ch),
-                        Err(()) => match ch {
-                            'α' => write!(f, "@{prefix}alpha@"),
-                            'β' => write!(f, "@{prefix}beta@"),
-                            'γ' => write!(f, "@{prefix}gamma@"),
-                            'Δ' => write!(f, "@{prefix}delta@"),
-                            'ε' => write!(f, "@{prefix}eps@"),
-                            'λ' => write!(f, "@{prefix}lambda@"),
-                            _ => write!(f, "@{prefix}{ch}@"),
-                        },
-                    }?;
-                }
-                Ok(())
+                write!(f, "{}", elevate(*script, name.as_slice()))
             }
             Token::Comma(script) => write_elevated(script, ","),
         }
@@ -381,7 +360,7 @@ impl Iterator for GlyphRecognizer<'_> {
                 }
                 something => something,
             },
-            ch => Some(glyph_of_char(ch)),
+            ch => Some(char_to_elevated_glyph(ch)),
         }
     }
 }
@@ -451,61 +430,50 @@ fn test_glyph_scanning() {
     assert_eq!(scanner.next(), None);
 }
 
+fn make_digits_token(script: Script, shape: GlyphShape, ch: char) -> Token {
+    let literal = NumericLiteral {
+        digits: {
+            let mut s = String::with_capacity(12);
+            s.push(ch);
+            s
+        },
+        glyphs: {
+            let mut v = Vec::with_capacity(12);
+            v.push(shape);
+            v
+        },
+        has_trailing_dot: false,
+    };
+    Token::Digits(script, literal)
+}
+
+fn make_symex_syllable_token(script: Script, shape: GlyphShape) -> Token {
+    Token::SymexSyllable(script, vec![shape])
+}
+
 fn tokenise_single_glyph(g: Elevated<&'static Glyph>) -> Option<Token> {
     let script: Script = g.script();
+    let glyph: &Glyph = g.get();
+    let shape: GlyphShape = glyph.shape();
 
-    let make_num = |ch: char| {
-        let literal = NumericLiteral {
-            digits: {
-                let mut s = String::with_capacity(12);
-                s.push(ch);
-                s
-            },
-            has_trailing_dot: false,
-        };
-        Token::Digits(script, literal)
-    };
-    let make_symex = || -> Option<Token> {
-        // The symex token always gives the characters in normal
-        // script.  The superscript/subscript information is
-        // carried in the token variant
-        // (e.g. SuperscriptSymexsyllable).
-        let name: String = g.get().get_char(Script::Normal).iter().collect();
-        // We do not use name.len() here because the number of
-        // bytes in the name is not relevant, only the number of
-        // Unicode code points.
-        match name.chars().count() {
-            0 => {
-                panic!(
-                    "incoming token '{g:?}' was assigned as part of a symex syllable, but we don't have a character for it in script {script:?}"
-                );
-            }
-            1 => (),
-            n => {
-                panic!(
-                    "incoming token '{g:?}' was assigned as part of a symex syllable, but the resuting initial token body unexpectedly has more than one character (specifically, {n}): {name:?}"
-                );
-            }
-        }
-        Some(Token::SymexSyllable(script, name))
-    };
+    let make_symex = || Some(make_symex_syllable_token(script, shape));
 
-    // In the grammar described in section 6 of the Users Handbook,
-    // space and tab are not handled in quite the same way.  Space is
-    // allowed in symexes, but tab is not (tab terminates a symex).
     #[allow(clippy::match_same_arms)] // easier to read in existing order
-    let output: Option<Token> = match g.get().shape() {
+    let output: Option<Token> = match shape {
+        // In the grammar described in section 6 of the Users Handbook,
+        // space and tab are not handled in quite the same way.  Space is
+        // allowed in symexes, but tab is not (tab terminates a symex).
         GlyphShape::Space | GlyphShape::Tab => None,
-        GlyphShape::Digit0 => Some(make_num('0')),
-        GlyphShape::Digit1 => Some(make_num('1')),
-        GlyphShape::Digit2 => Some(make_num('2')),
-        GlyphShape::Digit3 => Some(make_num('3')),
-        GlyphShape::Digit4 => Some(make_num('4')),
-        GlyphShape::Digit5 => Some(make_num('5')),
-        GlyphShape::Digit6 => Some(make_num('6')),
-        GlyphShape::Digit7 => Some(make_num('7')),
-        GlyphShape::Digit8 => Some(make_num('8')),
-        GlyphShape::Digit9 => Some(make_num('9')),
+        GlyphShape::Digit0 => Some(make_digits_token(script, shape, '0')),
+        GlyphShape::Digit1 => Some(make_digits_token(script, shape, '1')),
+        GlyphShape::Digit2 => Some(make_digits_token(script, shape, '2')),
+        GlyphShape::Digit3 => Some(make_digits_token(script, shape, '3')),
+        GlyphShape::Digit4 => Some(make_digits_token(script, shape, '4')),
+        GlyphShape::Digit5 => Some(make_digits_token(script, shape, '5')),
+        GlyphShape::Digit6 => Some(make_digits_token(script, shape, '6')),
+        GlyphShape::Digit7 => Some(make_digits_token(script, shape, '7')),
+        GlyphShape::Digit8 => Some(make_digits_token(script, shape, '8')),
+        GlyphShape::Digit9 => Some(make_digits_token(script, shape, '9')),
         GlyphShape::Underscore
         | GlyphShape::Circle
         | GlyphShape::A
@@ -631,6 +599,77 @@ enum TokenMergeResult {
     },
 }
 
+fn concat_glyph_shape_vecs(
+    mut left: Vec<GlyphShape>,
+    mut right: Vec<GlyphShape>,
+) -> Vec<GlyphShape> {
+    left.append(&mut right);
+    left
+}
+
+fn decimal_digit_to_glyph_shape(ch: char) -> GlyphShape {
+    char_to_elevated_glyph(ch)
+        .expect("input should be decimal digits")
+        .get()
+        .shape
+}
+
+fn bit_position_to_symex(script: Script, quarter: &str, bit: &str) -> Token {
+    let shapes: Vec<GlyphShape> = quarter
+        .chars()
+        .map(decimal_digit_to_glyph_shape)
+        .chain(std::iter::once(GlyphShape::Dot))
+        .chain(bit.chars().map(decimal_digit_to_glyph_shape))
+        .collect();
+    Token::SymexSyllable(script, shapes)
+}
+
+fn merge_symex_tokens(
+    (current_token, current_span): (Token, Span),
+    (incoming_token, incoming_span): (Token, Span),
+) -> TokenMergeResult {
+    if let Token::SymexSyllable(current_script, current_name) = current_token.clone()
+        && let Token::SymexSyllable(incoming_script, incoming_name) = incoming_token.clone()
+        && current_script == incoming_script
+    {
+        let concatenated_name: Vec<GlyphShape> =
+            concat_glyph_shape_vecs(current_name.clone(), incoming_name.clone());
+        let merged_span = current_span.start..incoming_span.end;
+        match check_symex_name_requirements(&concatenated_name) {
+            Ok(()) => {
+                return TokenMergeResult::Merged(
+                    Token::SymexSyllable(current_script, concatenated_name),
+                    merged_span,
+                );
+            }
+            Err(e) => {
+                return TokenMergeResult::Merged(
+                    Token::Error(ErrorTokenKind::InvalidSymex(e)),
+                    merged_span,
+                );
+            }
+        }
+    }
+    TokenMergeResult::Failed {
+        current: current_token,
+        current_span,
+        incoming: incoming_token,
+        incoming_span,
+    }
+}
+
+fn convert_literal_to_symex(script: Script, literal: NumericLiteral) -> Token {
+    let NumericLiteral {
+        digits: _,
+        mut glyphs,
+        has_trailing_dot,
+    } = literal;
+    if has_trailing_dot {
+        glyphs.push(GlyphShape::Dot);
+    }
+    Token::SymexSyllable(script, glyphs)
+}
+
 fn merge_tokens(current: (Token, Span), incoming: (Token, Span)) -> TokenMergeResult {
     // We never merge errors with non-errors, so eliminate those
     // cases and, when both inputs are Ok variants, unwrap.
@@ -655,37 +694,36 @@ fn merge_tokens(current: (Token, Span), incoming: (Token, Span)) -> TokenMergeRe
         {
             TokenMergeResult::Merged(Token::Arrow(Script::Normal), merged_span)
         }
-        Token::SymexSyllable(existing_script, mut existing_name) => match incoming {
+        Token::SymexSyllable(existing_script, existing_name) => match incoming {
             Token::Hold if existing_script == Script::Normal => {
                 // overbar followed by h means not-hold, and we handle this case specially.
-                if existing_name == "\u{0305}" {
-                    TokenMergeResult::Merged(Token::NotHold, merged_span)
-                } else {
-                    TokenMergeResult::Failed {
+                match existing_name.as_slice() {
+                    &[GlyphShape::Overbar] => TokenMergeResult::Merged(Token::NotHold, merged_span),
+                    _ => TokenMergeResult::Failed {
                         current: Token::SymexSyllable(existing_script, existing_name),
                         current_span,
                         incoming: Token::Hold,
                         incoming_span,
-                    }
+                    },
                 }
             }
             Token::SymexSyllable(incoming_script, incoming_name)
                 if existing_script == incoming_script =>
             {
-                existing_name.push_str(&incoming_name);
-                TokenMergeResult::Merged(
-                    Token::SymexSyllable(existing_script, existing_name),
-                    merged_span,
-                )
+                let left: Token = Token::SymexSyllable(existing_script, existing_name);
+                let right: Token = Token::SymexSyllable(incoming_script, incoming_name);
+                merge_symex_tokens((left, current_span), (right, incoming_span))
             }
             Token::Digits(incoming_script, literal) if existing_script == incoming_script => {
-                existing_name.push_str(&literal.digits);
-                if literal.has_trailing_dot {
-                    existing_name.push(DOT_CHAR);
-                }
-                TokenMergeResult::Merged(
-                    Token::SymexSyllable(existing_script, existing_name),
-                    merged_span,
+                merge_symex_tokens(
+                    (
+                        Token::SymexSyllable(existing_script, existing_name),
+                        current_span,
+                    ),
+                    (
+                        convert_literal_to_symex(incoming_script, literal),
+                        incoming_span,
+                    ),
                 )
             }
             other => TokenMergeResult::Failed {
@@ -704,14 +742,15 @@ fn merge_tokens(current: (Token, Span), incoming: (Token, Span)) -> TokenMergeRe
                     Token::Digits(
                         Script::Sub,
                         NumericLiteral {
-                            digits: incoming_digit,
+                            digits: incoming_digits_str,
+                            glyphs: _,
                             has_trailing_dot: false,
                         },
                     ) if existing_script == Script::Sub => TokenMergeResult::Merged(
                         Token::BitPosition(
                             existing_script,
                             existing_literal.digits,
-                            incoming_digit,
+                            incoming_digits_str,
                         ),
                         merged_span,
                     ),
@@ -744,15 +783,27 @@ fn merge_tokens(current: (Token, Span), incoming: (Token, Span)) -> TokenMergeRe
                             merged_span,
                         )
                     }
-                    Token::SymexSyllable(incoming_script, sym)
-                        if existing_script == incoming_script =>
-                    {
-                        let mut existing_name: String = existing_literal.digits;
-                        existing_name.push_str(&sym);
-                        TokenMergeResult::Merged(
-                            Token::SymexSyllable(existing_script, existing_name),
-                            merged_span,
-                        )
+                    incoming_token @ Token::SymexSyllable(_, _) => {
+                        let symex_conversion =
+                            convert_literal_to_symex(existing_script, existing_literal.clone());
+                        match merge_symex_tokens(
+                            (symex_conversion, current_span),
+                            (incoming_token, incoming_span),
+                        ) {
+                            TokenMergeResult::Failed {
+                                current: _,
+                                current_span,
+                                incoming,
+                                incoming_span,
+                            } => TokenMergeResult::Failed {
+                                // restore the original version of `current`.
+                                current: Token::Digits(existing_script, existing_literal),
+                                current_span,
+                                incoming,
+                                incoming_span,
+                            },
+                            success @ TokenMergeResult::Merged(..) => success,
+                        }
                     }
                     other => TokenMergeResult::Failed {
                         current: Token::Digits(existing_script, existing_literal),
@@ -768,6 +819,7 @@ fn merge_tokens(current: (Token, Span), incoming: (Token, Span)) -> TokenMergeRe
                 incoming_script,
                 NumericLiteral {
                     digits: incoming_digit,
+                    glyphs: _,
                     has_trailing_dot: false,
                 },
             ) if existing_script == incoming_script => {
@@ -778,12 +830,20 @@ fn merge_tokens(current: (Token, Span), incoming: (Token, Span)) -> TokenMergeRe
                 )
             }
             Token::Dot(incoming_script) if existing_script == incoming_script => {
-                let name = format!("{existing_quarter}\u{00B7}{existing_bit}\u{00B7}");
+                let name: Vec<GlyphShape> = existing_quarter
+                    .chars()
+                    .map(decimal_digit_to_glyph_shape)
+                    .chain(std::iter::once(GlyphShape::Dot))
+                    .chain(existing_bit.chars().map(decimal_digit_to_glyph_shape))
+                    .collect();
                 TokenMergeResult::Merged(Token::SymexSyllable(Script::Sub, name), merged_span)
             }
-            Token::SymexSyllable(incoming_script, symbol) if existing_script == incoming_script => {
-                let name = format!("{existing_quarter}\u{00B7}{existing_bit}{symbol}");
-                TokenMergeResult::Merged(Token::SymexSyllable(Script::Sub, name), merged_span)
+            incoming_symex @ Token::SymexSyllable(incoming_script, _)
+                if existing_script == incoming_script =>
+            {
+                let token: Token =
+                    bit_position_to_symex(existing_script, &existing_quarter, &existing_bit);
+                merge_symex_tokens((token, current_span), (incoming_symex, incoming_span))
             }
             other => TokenMergeResult::Failed {
                 current: Token::BitPosition(existing_script, existing_quarter, existing_bit),
@@ -896,7 +956,10 @@ fn test_glyph_tokenizer_simple_multi_token() {
     assert_eq!(lex.get_next_spanned_token(), Some((Token::Hold, 0..1)));
     assert_eq!(
         lex.get_next_spanned_token(),
-        Some((Token::SymexSyllable(Script::Normal, "x".to_string()), 1..2))
+        Some((
+            Token::SymexSyllable(Script::Normal, vec![GlyphShape::x]),
+            1..2
+        ))
     );
     assert_eq!(lex.get_next_spanned_token(), None);
 }
@@ -906,7 +969,10 @@ fn test_glyph_tokenizer_glyph_names() {
     let mut lex = GlyphTokenizer::new("@sup_eps@");
     assert_eq!(
         lex.get_next_spanned_token(),
-        Some((Token::SymexSyllable(Script::Super, "ε".to_string()), 0..9))
+        Some((
+            Token::SymexSyllable(Script::Super, vec![GlyphShape::Epsilon]),
+            0..9
+        ))
     );
     assert_eq!(lex.get_next_spanned_token(), None);
 }
@@ -919,7 +985,10 @@ fn test_glyph_tokenizer_multi_glyph_token() {
     let mut lex = GlyphTokenizer::new(input);
     assert_eq!(
         lex.get_next_spanned_token(),
-        Some((Token::SymexSyllable(Script::Super, "εW".to_string()), 0..12))
+        Some((
+            Token::SymexSyllable(Script::Super, vec![GlyphShape::Epsilon, GlyphShape::W]),
+            0..12
+        ))
     );
     assert_eq!(lex.get_next_spanned_token(), None);
 }
@@ -932,11 +1001,17 @@ fn test_glyph_tokenizer_script_change_breaks_tokens() {
     let mut lex = GlyphTokenizer::new("@sup_eps@W");
     assert_eq!(
         lex.get_next_spanned_token(),
-        Some((Token::SymexSyllable(Script::Super, "ε".to_string()), 0..9))
+        Some((
+            Token::SymexSyllable(Script::Super, vec![GlyphShape::Epsilon]),
+            0..9
+        ))
     );
     assert_eq!(
         lex.get_next_spanned_token(),
-        Some((Token::SymexSyllable(Script::Normal, "W".to_string()), 9..10))
+        Some((
+            Token::SymexSyllable(Script::Normal, vec![GlyphShape::W]),
+            9..10
+        ))
     );
     assert_eq!(lex.get_next_spanned_token(), None);
 }
@@ -949,11 +1024,17 @@ fn test_glyph_tokenizer_space_breaks_tokens() {
     let mut lex = GlyphTokenizer::new("W Q");
     assert_eq!(
         lex.get_next_spanned_token(),
-        Some((Token::SymexSyllable(Script::Normal, "W".to_string()), 0..1))
+        Some((
+            Token::SymexSyllable(Script::Normal, vec![GlyphShape::W]),
+            0..1
+        ))
     );
     assert_eq!(
         lex.get_next_spanned_token(),
-        Some((Token::SymexSyllable(Script::Normal, "Q".to_string()), 2..3))
+        Some((
+            Token::SymexSyllable(Script::Normal, vec![GlyphShape::Q]),
+            2..3
+        ))
     );
     assert_eq!(lex.get_next_spanned_token(), None);
 }
@@ -964,6 +1045,57 @@ fn test_glyph_tokenizer_question_mark() {
     assert_eq!(
         lex.get_next_spanned_token(),
         Some((Token::Query(Script::Normal), 0..1))
+    );
+}
+
+#[test]
+fn test_glyph_tokenizer_square_is_permitted() {
+    let mut lex = GlyphTokenizer::new("@square@@alpha@");
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((
+            Token::SymexSyllable(Script::Normal, vec![GlyphShape::Square, GlyphShape::Alpha]),
+            0..15
+        ))
+    );
+}
+
+#[test]
+fn test_glyph_tokenizer_circle_is_permitted() {
+    let mut lex = GlyphTokenizer::new("@circle@x");
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((
+            Token::SymexSyllable(Script::Normal, vec![GlyphShape::Circle, GlyphShape::x]),
+            0..9
+        ))
+    );
+}
+
+#[test]
+fn test_glyph_tokenizer_three_character_compound_characters_are_permitted() {
+    let mut lex = GlyphTokenizer::new("@circle@@square@z");
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((
+            Token::SymexSyllable(
+                Script::Normal,
+                vec![GlyphShape::Circle, GlyphShape::Square, GlyphShape::z]
+            ),
+            0..17
+        ))
+    );
+}
+
+#[test]
+fn test_glyph_tokenizer_three_character_compound_characters_are_rejected() {
+    let mut lex = GlyphTokenizer::new("@circle@@square@zq");
+    let (tok, _span) = lex.get_next_spanned_token().expect("input is non-empty");
+    assert_eq!(
+        tok,
+        Token::Error(ErrorTokenKind::InvalidSymex(BadSymexName::Compound(
+            CompoundCharacterRuleBroken::TwoOrThreeCharacters
+        )))
     );
 }
 

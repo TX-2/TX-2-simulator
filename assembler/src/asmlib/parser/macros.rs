@@ -14,6 +14,7 @@ use base::charset::Script;
 use super::{
     super::{
         ast::{ArithmeticExpression, Operator},
+        glyph::GlyphShape,
         manuscript::{
             MacroBodyLine, MacroDefinition, MacroDummyParameters, MacroInvocation, MacroParameter,
             MacroParameterBindings, MacroParameterValue,
@@ -32,6 +33,9 @@ use super::{
 pub(crate) struct UnparsedMacroDefinitionsParser_;
 
 use lexer::Token as Tok;
+
+const META_COMMAND_DEF: [GlyphShape; 3] = [GlyphShape::D, GlyphShape::E, GlyphShape::F];
+const META_COMMAND_EMD: [GlyphShape; 3] = [GlyphShape::E, GlyphShape::M, GlyphShape::D];
 
 fn discard_to_eol<'src, 'p, I, E>(inp: &mut InputRef<'src, 'p, I, E>)
 where
@@ -102,7 +106,7 @@ where
 // of a line or at the start of input. The expected_cmd argument is
 // the literal command name we expect to find.
 fn advance_to_meta<'src, 'p, I, E>(
-    expected_cmd: &str,
+    expected_cmd: [GlyphShape; 3],
     inp: &mut InputRef<'src, 'p, I, E>,
 ) -> Result<Option<Cursor<'src, 'p, I>>, E::Error>
 where
@@ -117,9 +121,9 @@ where
         };
         match inp.next_maybe().as_deref() {
             found @ Some(Tok::SymexSyllable(Normal, actual_cmd)) => {
-                if actual_cmd == expected_cmd {
+                if actual_cmd.as_slice() == expected_cmd.as_slice() {
                     return Ok(Some(before));
-                } else if actual_cmd == "EMD" {
+                } else if actual_cmd.as_slice() == META_COMMAND_EMD.as_slice() {
                     // We know we were not looking for EMD.  Hence
                     // we have seen ☛☛EMD before ☛☛DEF.  This is
                     // an error.
@@ -133,7 +137,7 @@ where
                 // (e.g. ☛☛DECIMAL).  Ignore.
             }
             None => {
-                return if expected_cmd == "EMD" {
+                return if expected_cmd.as_slice() == META_COMMAND_EMD.as_slice() {
                     // EOF inside a macro body.  This is an error.
                     Err(LabelError::<I, _>::expected_found(
                         [DefaultExpected::SomethingElse],
@@ -159,8 +163,8 @@ where
 {
     fn parse(&self, inp: &mut InputRef<'src, '_, I, E>) -> Result<Vec<SimpleSpan>, E::Error> {
         let mut macros = Vec::new();
-        while let Some(before) = advance_to_meta("DEF", inp)? {
-            let found_end_of_definition = advance_to_meta("EMD", inp)?.is_some();
+        while let Some(before) = advance_to_meta(META_COMMAND_DEF, inp)? {
+            let found_end_of_definition = advance_to_meta(META_COMMAND_EMD, inp)?.is_some();
             macros.push(inp.span_since(&before));
             if !found_end_of_definition {
                 break;
@@ -1203,13 +1207,9 @@ mod tests {
             macros: [(
                 SymbolName::from("JUST".to_string()),
                 MacroDefinition {
-                    name: SymbolName {
-                        canonical: "JUST".to_string(),
-                    },
+                    name: SymbolName::from("JUST"),
                     params: MacroDummyParameters::OneOrMore(vec![MacroParameter {
-                        name: SymbolName {
-                            canonical: "Q".to_string(),
-                        },
+                        name: SymbolName::from("Q"),
                         span: span(14..16),
                         preceding_terminator: Token::Pipe(Script::Normal),
                     }]),

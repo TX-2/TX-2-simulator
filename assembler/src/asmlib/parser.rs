@@ -34,6 +34,7 @@ use super::ast::{
     SpannedArithmeticExpression, SpannedSymbolOrLiteral, SymbolOrLiteral, Tag,
     TaggedProgramInstruction, UntaggedProgramInstruction,
 };
+use super::glyph::GlyphShape;
 use super::lexer::{self};
 use super::manuscript::{
     MacroBody, MacroDefinition, MacroParameterValue, ManuscriptLine, ManuscriptMetaCommand,
@@ -306,7 +307,7 @@ where
     choice((
         literal(script_required).map(SymbolOrLiteral::Literal),
         symex::symex_syllable(script_required).map_with(move |name, extra| {
-            SymbolOrLiteral::Symbol(script_required, SymbolName::from(name), extra.span())
+            SymbolOrLiteral::Symbol(script_required, name, extra.span())
         }),
     ))
     .labelled(match script_required {
@@ -329,8 +330,8 @@ where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
     symex::symex_syllable(Script::Normal)
-        .filter(|mnemonic| opcode_code(mnemonic).is_some())
-        .try_map_with(|mnemonic, extra| match opcode_code(mnemonic.as_str()) {
+        .filter(|mnemonic| opcode_code(mnemonic.canonical()).is_some())
+        .try_map_with(|mnemonic, extra| match opcode_code(mnemonic.canonical()) {
             Some((cfgbits, code)) => Ok(opcode_to_literal(code, cfgbits, extra.span())),
             None => Err(Rich::custom(
                 extra.span(),
@@ -461,26 +462,42 @@ enum Metacommand {
     EndMacroDefinition,
 }
 
+fn metacommand_glyph_name_match(which: Metacommand, actual: &[GlyphShape]) -> bool {
+    use GlyphShape::{A, C, D, E, F, H, I, L, M, N, O, P, T, U};
+    match which {
+        Metacommand::Decimal => matches!(
+            actual,
+            &[D, E, C]
+                | &[D, E, C, I]
+                | &[D, E, C, I, M]
+                | &[D, E, C, I, M, A]
+                | &[D, E, C, I, M, A, L]
+        ),
+        Metacommand::Octal => {
+            matches!(
+                actual,
+                &[O, C, T, A, L] | &[O, C, T, A] | &[O, C, T] | &[O, C]
+            )
+        }
+        Metacommand::Punch => {
+            matches!(
+                actual,
+                &[P, U, N, C, H] | &[P, U, N, C] | &[P, U, N] | &[P, U]
+            )
+        }
+        Metacommand::DefineMacro => actual == [D, E, F],
+        Metacommand::EndMacroDefinition => matches!(actual, &[E, M, D] | &[E, M]),
+    }
+}
+
 fn named_metacommand<'a, I>(
     which: Metacommand,
 ) -> impl Parser<'a, I, (), ExtraWithoutContext<'a>> + use<'a, I>
 where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
-    let name_match = move |actual: &str| -> bool {
-        match which {
-            Metacommand::Decimal => {
-                matches!(actual, "DECIMAL" | "DECIMA" | "DECIM" | "DECI" | "DEC")
-            }
-            Metacommand::Octal => matches!(actual, "OCTAL" | "OCTA" | "OCT" | "OC"),
-            Metacommand::Punch => matches!(actual, "PUNCH" | "PUNC" | "PUN" | "PU"),
-            Metacommand::DefineMacro => actual == "DEF",
-            Metacommand::EndMacroDefinition => matches!(actual, "EMD" | "EM"),
-        }
-    };
-
     let matching_metacommand_name = select! {
-        Tok::SymexSyllable(Script::Normal, name) if name_match(name.as_str()) => (),
+        Tok::SymexSyllable(Script::Normal, name) if metacommand_glyph_name_match(which, name.as_slice()) => (),
     };
 
     just([Tok::Hand(Script::Normal), Tok::Hand(Script::Normal)])
