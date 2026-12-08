@@ -23,7 +23,7 @@ impl Error for NoItems {}
 /// sense that the items stored in it can be mutated.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct OneOrMore<T> {
-    head: T,
+    head: Box<T>,
     tail: Vec<T>,
 }
 
@@ -36,7 +36,10 @@ impl<T> OneOrMore<T> {
     /// Create an instance of `OneOrMore<T>` from a single `T` value
     /// and zero or more additional `T` values.
     pub fn with_tail(head: T, tail: Vec<T>) -> OneOrMore<T> {
-        OneOrMore { head, tail }
+        OneOrMore {
+            head: Box::new(head),
+            tail,
+        }
     }
 
     /// Return a reference to the first item.
@@ -60,7 +63,7 @@ impl<T> OneOrMore<T> {
     /// Return an iterator for the collection.
     pub fn iter(&self) -> OneOrMoreIter<'_, T> {
         OneOrMoreIter {
-            inner: std::iter::once(&self.head).chain(self.tail.iter()),
+            inner: std::iter::once(&*self.head).chain(self.tail.iter()),
         }
     }
 
@@ -69,7 +72,7 @@ impl<T> OneOrMore<T> {
     pub fn into_iter(self) -> OneOrMoreIntoIter<T> {
         let Self { head, tail } = self;
         OneOrMoreIntoIter {
-            inner: std::iter::once(head).chain(tail),
+            inner: std::iter::once(*head).chain(tail),
         }
     }
 
@@ -77,7 +80,7 @@ impl<T> OneOrMore<T> {
     /// within it (but not the number of items) to be modified.
     pub fn iter_mut(&mut self) -> OneOrMoreIterMut<'_, T> {
         OneOrMoreIterMut {
-            inner: std::iter::once(&mut self.head).chain(self.tail.iter_mut()),
+            inner: std::iter::once(&mut (*self.head)).chain(self.tail.iter_mut()),
         }
     }
 
@@ -91,7 +94,7 @@ impl<T> OneOrMore<T> {
     pub fn try_from_iter<I: Iterator<Item = T>>(mut it: I) -> Result<Self, NoItems> {
         match it.next() {
             Some(head) => Ok(Self {
-                head,
+                head: Box::new(head),
                 tail: it.collect(),
             }),
             _ => Err(NoItems {}),
@@ -127,7 +130,7 @@ impl<T> OneOrMore<T> {
     /// items on this collection.
     pub fn map<U, F: FnMut(&T) -> U>(&self, mut f: F) -> OneOrMore<U> {
         OneOrMore {
-            head: f(&self.head),
+            head: Box::new(f(&*self.head)),
             tail: self.tail.iter().map(f).collect(),
         }
     }
@@ -136,7 +139,7 @@ impl<T> OneOrMore<T> {
     /// items on this collection; this collection is dropped.
     pub fn into_map<U, F: FnMut(T) -> U>(self, mut f: F) -> OneOrMore<U> {
         OneOrMore {
-            head: f(self.head),
+            head: Box::map(self.head, &mut f),
             tail: self.tail.into_iter().map(f).collect(),
         }
     }
@@ -192,8 +195,8 @@ impl<'a, T> Iterator for OneOrMoreIterMut<'a, T> {
 
 impl<T> From<OneOrMore<T>> for Vec<T> {
     fn from(mut value: OneOrMore<T>) -> Self {
-        let mut result = Vec::with_capacity(value.len());
-        result.push(value.head);
+        let mut result: Vec<T> = Vec::with_capacity(value.len());
+        result.push(*value.head);
         result.append(&mut value.tail);
         result
     }
@@ -204,7 +207,7 @@ impl<T: PartialEq<T>> PartialEq<Vec<T>> for OneOrMore<T> {
         let mut other_it = other.iter();
         match other_it.next() {
             Some(first) => {
-                if first != &self.head {
+                if *first != *self.head {
                     return false;
                 }
                 let mut self_it = self.tail.iter();
@@ -292,7 +295,7 @@ mod one_or_more_tests {
         assert_eq!(
             OneOrMore::try_from_iter(input.iter()),
             Ok(OneOrMore {
-                head: &4,
+                head: Box::new(&4),
                 tail: Vec::new()
             })
         );
@@ -301,7 +304,7 @@ mod one_or_more_tests {
         assert_eq!(
             OneOrMore::try_from_iter(input.iter()),
             Ok(OneOrMore {
-                head: &4,
+                head: Box::new(&4),
                 tail: vec![&8]
             })
         );
