@@ -9,10 +9,7 @@ use chumsky::prelude::*;
 
 use super::super::lexer::DOT_STR;
 use super::super::span::Span;
-use super::super::{
-    glyph::GlyphShape,
-    symbol::{SymbolName, check_symex_name_requirements},
-};
+use super::super::{glyph::GlyphShape, symbol::SymbolName};
 use super::helpers::{self};
 use super::{ExtraWithoutContext, Tok, opcode_code};
 
@@ -179,20 +176,13 @@ pub(super) fn parse_symex<'a, I>(
 where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
+    // We do not check the validity of the symex name here, as it
+    // should not make a difference to how we parse the input (just on
+    // whether the input it actually valid).
     choice((
         parse_multi_syllable_symex(rule, script_required),
         parse_symex_reserved_syllable(script_required),
     ))
-    .try_map(|name, span| {
-        if let Err(e) = check_symex_name_requirements(&name.glyphs) {
-            dbg!(&e);
-            let error = Rich::custom(span, format!("invalid symbolic expression {name}: {e}"));
-            dbg!(&error);
-            Err(error)
-        } else {
-            Ok(name)
-        }
-    })
     .labelled("symbol name")
 }
 

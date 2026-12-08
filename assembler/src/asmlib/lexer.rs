@@ -14,16 +14,12 @@ use std::{
 
 use base::{Unsigned36Bit, charset::Script, error::StringConversionFailed};
 
-#[cfg(test)]
-use super::symbol::CompoundCharacterRuleBroken;
 use super::{
     glyph::{
-        Elevated, Glyph, GlyphShape, Unrecognised, char_to_elevated_glyph, elevate,
-        glyph_from_name, is_allowed_in_symex,
+        Elevated, Glyph, GlyphShape, Unrecognised, char_to_elevated_glyph, elevate, glyph_from_name,
     },
     parser::helpers,
     state::NumeralMode,
-    symbol::{BadSymexName, check_symex_name_requirements},
 };
 
 #[cfg(test)]
@@ -102,7 +98,6 @@ pub(crate) enum ErrorTokenKind {
     /// command is not implemented.
     Tab,
     UnrecognisedGlyph(Unrecognised),
-    InvalidSymex(BadSymexName),
 }
 
 impl Display for ErrorTokenKind {
@@ -121,9 +116,6 @@ impl Display for ErrorTokenKind {
                 f.write_str(LONG_MSG)
             }
             ErrorTokenKind::UnrecognisedGlyph(e) => write!(f, "{e}"),
-            ErrorTokenKind::InvalidSymex(broken_rule) => {
-                write!(f, "invalid compound character ({broken_rule})")
-            }
         }
     }
 }
@@ -459,7 +451,7 @@ fn tokenise_single_glyph(g: Elevated<&'static Glyph>) -> Option<Token> {
     let make_symex = || Some(make_symex_syllable_token(script, shape));
 
     #[allow(clippy::match_same_arms)] // easier to read in existing order
-    let output: Option<Token> = match shape {
+    match shape {
         // In the grammar described in section 6 of the Users Handbook,
         // space and tab are not handled in quite the same way.  Space is
         // allowed in symexes, but tab is not (tab terminates a symex).
@@ -501,14 +493,14 @@ fn tokenise_single_glyph(g: Elevated<&'static Glyph>) -> Option<Token> {
         | GlyphShape::W
         | GlyphShape::X
         | GlyphShape::Y
-        | GlyphShape::Z => make_symex(),
+        | GlyphShape::Z
+        | GlyphShape::Backspace => make_symex(),
         GlyphShape::LeftParen => Some(Token::LeftParen(script)),
         GlyphShape::RightParen => Some(Token::RightParen(script)),
         GlyphShape::Add => Some(Token::Plus(script)),
         GlyphShape::Minus => Some(Token::Minus(script)),
         GlyphShape::Comma => Some(Token::Comma(script)),
         GlyphShape::Dot => Some(Token::Dot(script)),
-        GlyphShape::Backspace => unimplemented!("compound characters are not yet supported"),
         GlyphShape::Hand => Some(Token::Hand(script)),
         GlyphShape::Sigma => {
             todo!("Sigma (which is a symex terminator) does not yet have a token")
@@ -559,33 +551,7 @@ fn tokenise_single_glyph(g: Elevated<&'static Glyph>) -> Option<Token> {
         GlyphShape::Equals => Some(Token::Equals(script)),
         GlyphShape::Apostrophe => make_symex(),
         GlyphShape::Asterisk => Some(Token::Asterisk(script)),
-    };
-    if let Some(t) = output.as_ref() {
-        if matches!(t, Token::SymexSyllable(_, _)) {
-            assert!(
-                is_allowed_in_symex(g.get().shape),
-                "attempted to make a symex with disallowed glyph shape {g:?}"
-            );
-        } else if matches!(t, Token::Digits(_, _) | Token::Dot(_)) {
-            // Digits and dots mostly called "PERIOD" in the Users
-            // Handbook) are allowed in numeric literals but also
-            // allowed in symexes.  We scan them as numeric
-            // literals and then join them into symexes when we
-            // discover what their neighbours are.
-            assert!(
-                is_allowed_in_symex(g.get().shape),
-                "all glyphs allowed in numeric literals are also allowed in symexes, but this went wrong for {g:?}"
-            );
-        } else if g.get().shape == GlyphShape::Space {
-            // Permitted in a symex but this is implemented at the parser level.
-        } else {
-            assert!(
-                !is_allowed_in_symex(g.get().shape),
-                "glyph shape {g:?} is allowed in a symex but the scanner didn't recognise it that way"
-            );
-        }
     }
-    output
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -635,26 +601,21 @@ fn merge_symex_tokens(
         let concatenated_name: Vec<GlyphShape> =
             concat_glyph_shape_vecs(current_name.clone(), incoming_name.clone());
         let merged_span = current_span.start..incoming_span.end;
-        match check_symex_name_requirements(&concatenated_name) {
-            Ok(()) => {
-                return TokenMergeResult::Merged(
-                    Token::SymexSyllable(current_script, concatenated_name),
-                    merged_span,
-                );
-            }
-            Err(e) => {
-                return TokenMergeResult::Merged(
-                    Token::Error(ErrorTokenKind::InvalidSymex(e)),
-                    merged_span,
-                );
-            }
+        // We do not call check_symex_name_requirements here because
+        // some of the validity requirements (e.g. not ending with a
+        // backspace) should not be checked until we have collected
+        // all the characters of the symex.
+        TokenMergeResult::Merged(
+            Token::SymexSyllable(current_script, concatenated_name),
+            merged_span,
+        )
+    } else {
+        TokenMergeResult::Failed {
+            current: current_token,
+            current_span,
+            incoming: incoming_token,
+            incoming_span,
         }
-    }
-    TokenMergeResult::Failed {
-        current: current_token,
-        current_span,
-        incoming: incoming_token,
-        incoming_span,
     }
 }
 
@@ -1084,18 +1045,6 @@ fn test_glyph_tokenizer_three_character_compound_characters_are_permitted() {
             ),
             0..17
         ))
-    );
-}
-
-#[test]
-fn test_glyph_tokenizer_three_character_compound_characters_are_rejected() {
-    let mut lex = GlyphTokenizer::new("@circle@@square@zq");
-    let (tok, _span) = lex.get_next_spanned_token().expect("input is non-empty");
-    assert_eq!(
-        tok,
-        Token::Error(ErrorTokenKind::InvalidSymex(BadSymexName::Compound(
-            CompoundCharacterRuleBroken::TwoOrThreeCharacters
-        )))
     );
 }
 

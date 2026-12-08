@@ -107,6 +107,48 @@ impl SymbolName {
         let glyphs: Vec<GlyphShape> = input.iter().map(|(_, shape)| *shape).collect();
         SymbolName { canonical, glyphs }
     }
+
+    pub(crate) fn check_name_requirements(&self) -> Result<(), BadSymexName> {
+        let mut has_compound_char = false;
+        let mut backspace_count: usize = 0;
+
+        for (pos, g) in self.glyphs.iter().enumerate() {
+            if !glyph::is_allowed_in_symex(*g) {
+                return Err(BadSymexName::ProhibitedGlyph(*g));
+            }
+            match g.carriage_movement() {
+                CarriageMovement::Right => (),
+                CarriageMovement::Left => {
+                    assert_eq!(g, &GlyphShape::Backspace);
+                    has_compound_char = true;
+                    backspace_count += 1;
+                    if backspace_count > 1 {
+                        return Err(BadSymexName::Compound(
+                            CompoundCharacterRuleBroken::MaxOneBackspace,
+                        ));
+                    }
+                    if pos == 0 {
+                        return Err(BadSymexName::ImplementationRestriction(
+                            SymexNameImplementationRestriction::CannotBeginWithBackspace,
+                        ));
+                    } else if pos + 1 == self.glyphs.len() {
+                        return Err(BadSymexName::ImplementationRestriction(
+                            SymexNameImplementationRestriction::CannotEndWithBackspace,
+                        ));
+                    }
+                }
+                CarriageMovement::Static => {
+                    has_compound_char = true;
+                }
+            }
+        }
+        match (has_compound_char, self.glyphs.len()) {
+            (false, _) | (true, 2 | 3) => Ok(()),
+            (true, _) => Err(BadSymexName::Compound(
+                CompoundCharacterRuleBroken::TwoOrThreeCharacters,
+            )),
+        }
+    }
 }
 
 /// Describes the breaking of one of the rules from the TX-2 Users
@@ -191,48 +233,6 @@ impl Display for BadSymexName {
             }
             BadSymexName::ImplementationRestriction(e) => write!(f, "{e}"),
         }
-    }
-}
-
-pub(crate) fn check_symex_name_requirements(glyphs: &[GlyphShape]) -> Result<(), BadSymexName> {
-    let mut has_compound_char = false;
-    let mut backspace_count: usize = 0;
-
-    for (pos, g) in glyphs.iter().enumerate() {
-        if !glyph::is_allowed_in_symex(*g) {
-            return Err(BadSymexName::ProhibitedGlyph(*g));
-        }
-        match g.carriage_movement() {
-            CarriageMovement::Right => (),
-            CarriageMovement::Left => {
-                assert_eq!(g, &GlyphShape::Backspace);
-                has_compound_char = true;
-                backspace_count += 1;
-                if backspace_count > 1 {
-                    return Err(BadSymexName::Compound(
-                        CompoundCharacterRuleBroken::MaxOneBackspace,
-                    ));
-                }
-                if pos == 0 {
-                    return Err(BadSymexName::ImplementationRestriction(
-                        SymexNameImplementationRestriction::CannotBeginWithBackspace,
-                    ));
-                } else if pos + 1 == glyphs.len() {
-                    return Err(BadSymexName::ImplementationRestriction(
-                        SymexNameImplementationRestriction::CannotEndWithBackspace,
-                    ));
-                }
-            }
-            CarriageMovement::Static => {
-                has_compound_char = true;
-            }
-        }
-    }
-    match (has_compound_char, glyphs.len()) {
-        (false, _) | (true, 2 | 3) => Ok(()),
-        (true, _) => Err(BadSymexName::Compound(
-            CompoundCharacterRuleBroken::TwoOrThreeCharacters,
-        )),
     }
 }
 

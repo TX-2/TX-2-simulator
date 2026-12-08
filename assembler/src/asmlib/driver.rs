@@ -331,6 +331,12 @@ fn initial_symbol_table<'a>(
     for r in source_file.global_symbol_definitions() {
         match r {
             Ok((symbol, span, definition)) => {
+                if let Err(e) = symbol.check_name_requirements() {
+                    errors.push(Rich::custom(
+                        span,
+                        format!("{symbol} has an invalid name: {e}"),
+                    ));
+                }
                 match explicit_symbols.define(symbol.clone(), definition.clone()) {
                     Ok(()) => (),
                     Err(e) => {

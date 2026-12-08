@@ -2417,6 +2417,10 @@ pub(crate) fn is_allowed_in_symex(g: GlyphShape) -> bool {
             // parser).
             true
         }
+        // Backspaces are allowed as part of compound characters.
+        // These are allowed to be part of symexes, as described in
+        // section 6-2.3 of the TX-2 User's Handbook.
+        GlyphShape::Backspace => true,
         _ => false,
     }
 }

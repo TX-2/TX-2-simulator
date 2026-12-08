@@ -1246,3 +1246,88 @@ fn test_diagnose_duplicate_tags_in_macro_body() {
     assert_ne!(errors.as_slice(), []);
     assert!(errors.iter().any(|e| e.to_string().contains(expected_msg)));
 }
+
+mod symex_name_rules {
+    use super::super::{
+        super::source::Source, AssemblerFailure, AssemblerPass1Or2Output, assemble_nonempty_input,
+    };
+
+    /// This test verifies that the assembler enforces the "Two or three
+    /// characters only" requirement in item 7 of section 6-2.3 of the
+    /// TX-2 User's Handbook.
+    #[test]
+    fn compound_char_symex_containing_more_than_three_characters_is_rejected() {
+        let input = "@circle@@square@@overbar@Z = 1\n";
+        let input_source = Source::new(input);
+        let output = assemble_nonempty_input(&input_source);
+        dbg!(&output);
+        if let AssemblerPass1Or2Output::Pass2Failed(fail) = output {
+            if let AssemblerFailure::BadProgram(errs) = fail {
+                assert!(errs.iter().any(|e| e.to_string().contains("invalid name")));
+            } else {
+                panic!(
+                    "unexpected failure of assembler (should havbe failed a different way: {fail:?}"
+                );
+            }
+        } else {
+            panic!("assembler pass 2 did not fail: {output:?}");
+        }
+    }
+
+    /// This test verifies that the assembler enforces the "Only one
+    /// backspace" requirement in item 7 of section 6-2.3 of the TX-2
+    /// User's Handbook.
+    #[test]
+    fn compound_char_symex_containing_multiple_backspaces_is_rejected() {
+        let input = "Z@backspace@@backspace@ = 1\n";
+        let input_source = Source::new(input);
+        let output = assemble_nonempty_input(&input_source);
+        dbg!(&output);
+        if let AssemblerPass1Or2Output::Pass2Failed(fail) = output {
+            if let AssemblerFailure::BadProgram(errs) = fail {
+                assert!(errs.iter().any(|e| e.to_string().contains("backspace")));
+            } else {
+                panic!(
+                    "unexpected failure of assembler (should havbe failed a different way: {fail:?}"
+                );
+            }
+        } else {
+            panic!("assembler pass 2 did not fail: {output:?}");
+        }
+    }
+
+    /// This test verifies that the assembler accepts compound character
+    /// symexes when they only have once backspace (and thus comply with
+    /// the requirements in item 7 of section 6-2.3 of the TX-2 User's
+    /// Handbook).
+    #[test]
+    fn symex_with_single_backspace_is_accepted() {
+        let input = "Z@backspace@Q = 1\n";
+        let input_source = Source::new(input);
+        let output = assemble_nonempty_input(&input_source);
+        dbg!(&output);
+        assert!(
+            matches!(output, AssemblerPass1Or2Output::Success(_, _)),
+            "input {input} should have been parsed successfully, got {output:?}"
+        );
+    }
+
+    #[test]
+    fn symexe_with_four_characters_including_a_compound_character_is_rejected() {
+        let input = "@circle@@square@zq = 1\n";
+        let input_source = Source::new(input);
+        let output = assemble_nonempty_input(&input_source);
+        dbg!(&output);
+        if let AssemblerPass1Or2Output::Pass2Failed(fail) = output {
+            if let AssemblerFailure::BadProgram(errs) = fail {
+                assert!(errs.iter().any(|e| e.to_string().contains("two or three")));
+            } else {
+                panic!(
+                    "unexpected failure of assembler (should havbe failed a different way: {fail:?}"
+                );
+            }
+        } else {
+            panic!("assembler pass 2 did not fail: {output:?}");
+        }
+    }
+}

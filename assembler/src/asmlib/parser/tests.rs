@@ -495,32 +495,6 @@ fn test_parse_multi_syllable_symex() {
 }
 
 #[test]
-fn test_symex_rejects_circled_compound_chars() {
-    let parse_one_symex = parse_symex(SymexSyllableRule::Multiple, Script::Normal);
-    let input = "@circle@@circle@@circle@Z";
-    let result = parse_with(input, parse_one_symex, no_state_setup);
-    match result {
-        Ok(symbol) => {
-            panic!("expected parse to fail, but it succeeded and returned {symbol:?}");
-        }
-        Err(errors) => match errors.as_slice() {
-            [one] => {
-                assert!(
-                    one.to_string().contains("two or three characters only"),
-                    "error message should state that the symbolic expression has the wrong number of characters: {one}"
-                );
-            }
-            other => {
-                panic!(
-                    "expected parsing of {input} to fail with exactly one error but got {}:  {other:?}",
-                    other.len()
-                );
-            }
-        },
-    }
-}
-
-#[test]
 fn test_parse_single_multi_syllable_symex() {
     // Here we deliberately do not use .repeated().
     let parser = parse_multi_syllable_symex(SymexSyllableRule::Multiple, Script::Normal);
