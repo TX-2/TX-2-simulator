@@ -1944,3 +1944,205 @@ fn merge_letter_onto_bit_selector() {
         )
     );
 }
+
+#[test]
+fn test_glyph_recognizer_next() {
+    let mut gr = GlyphRecognizer::new("W");
+    match gr.next() {
+        Some(Ok(elev)) => {
+            assert_eq!(elev.script(), Script::Normal);
+            assert_eq!(elev.get().name, "W");
+        }
+        bad => {
+            panic!("glyph should not have been recognised as {bad:?}");
+        }
+    }
+    assert_eq!(gr.next(), None);
+}
+
+#[cfg(test)]
+fn assert_glyph(
+    got: Elevated<&'static Glyph>,
+    expected_shape: GlyphShape,
+    expected_script: Script,
+) {
+    assert_eq!(got.script(), expected_script, "wrong script for {got:?}");
+    assert_eq!(got.get().shape(), expected_shape, "wrong shape for {got:?}");
+}
+
+#[test]
+fn test_glyph_scanning() {
+    let mut scanner = GlyphRecognizer::new("hs@sub_eps@@hamb@@sup_add@@nosuch@ ");
+    // h is in the Lincoln Writer character set.
+    assert_glyph(
+        scanner.next().expect("input").expect("in character set"),
+        GlyphShape::h,
+        Script::Normal,
+    );
+    // s is not in the Lincoln Writer character set.
+    assert_eq!(scanner.next(), Some(Err(Unrecognised::InvalidChar('s'))),);
+    assert_glyph(
+        scanner.next().expect("input").expect("in character set"),
+        GlyphShape::Epsilon,
+        Script::Sub,
+    );
+    assert_glyph(
+        scanner.next().expect("input").expect("in character set"),
+        GlyphShape::IdenticalTo,
+        Script::Normal,
+    );
+    assert_glyph(
+        scanner.next().expect("input").expect("in character set"),
+        GlyphShape::Add,
+        Script::Super,
+    );
+    assert_eq!(
+        scanner.next(),
+        Some(Err(Unrecognised::UnrecognisedGlyph("nosuch".to_string())))
+    );
+    assert_glyph(
+        scanner.next().expect("input").expect("in character set"),
+        GlyphShape::Space,
+        Script::Normal,
+    );
+    assert_eq!(scanner.next(), None);
+    // Verify that detection of end-of-input is sticky.
+    assert_eq!(scanner.next(), None);
+}
+
+#[test]
+fn test_glyph_tokenizer_simple_multi_token() {
+    let mut lex = GlyphTokenizer::new("hx");
+    assert_eq!(lex.get_next_spanned_token(), Some((Token::Hold, 0..1)));
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((
+            Token::SymexSyllable(Script::Normal, vec![GlyphShape::x]),
+            1..2
+        ))
+    );
+    assert_eq!(lex.get_next_spanned_token(), None);
+}
+
+#[test]
+fn test_glyph_tokenizer_glyph_names() {
+    let mut lex = GlyphTokenizer::new("@sup_eps@");
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((
+            Token::SymexSyllable(Script::Super, vec![GlyphShape::Epsilon]),
+            0..9
+        ))
+    );
+    assert_eq!(lex.get_next_spanned_token(), None);
+}
+
+#[test]
+fn test_glyph_tokenizer_multi_glyph_token() {
+    // These glyphs are a single token because they are both valid
+    // in a symex and are both in superscript.
+    let input = "@sup_eps@ᵂ";
+    let mut lex = GlyphTokenizer::new(input);
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((
+            Token::SymexSyllable(Script::Super, vec![GlyphShape::Epsilon, GlyphShape::W]),
+            0..12
+        ))
+    );
+    assert_eq!(lex.get_next_spanned_token(), None);
+}
+
+#[test]
+fn test_glyph_tokenizer_script_change_breaks_tokens() {
+    // Verify that a change from superscript to normal script
+    // causes two immediately adjoining letters to be considereed
+    // separate tokens.
+    let mut lex = GlyphTokenizer::new("@sup_eps@W");
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((
+            Token::SymexSyllable(Script::Super, vec![GlyphShape::Epsilon]),
+            0..9
+        ))
+    );
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((
+            Token::SymexSyllable(Script::Normal, vec![GlyphShape::W]),
+            9..10
+        ))
+    );
+    assert_eq!(lex.get_next_spanned_token(), None);
+}
+
+#[test]
+fn test_glyph_tokenizer_space_breaks_tokens() {
+    // Verify that a space breaks tokens.  For symexes, the parser
+    // will join the syllables together into a single name, but
+    // they are scanned as separate tokens.
+    let mut lex = GlyphTokenizer::new("W Q");
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((
+            Token::SymexSyllable(Script::Normal, vec![GlyphShape::W]),
+            0..1
+        ))
+    );
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((
+            Token::SymexSyllable(Script::Normal, vec![GlyphShape::Q]),
+            2..3
+        ))
+    );
+    assert_eq!(lex.get_next_spanned_token(), None);
+}
+
+#[test]
+fn test_glyph_tokenizer_question_mark() {
+    let mut lex = GlyphTokenizer::new("?");
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((Token::Query(Script::Normal), 0..1))
+    );
+}
+
+#[test]
+fn test_glyph_tokenizer_square_is_permitted() {
+    let mut lex = GlyphTokenizer::new("@square@@alpha@");
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((
+            Token::SymexSyllable(Script::Normal, vec![GlyphShape::Square, GlyphShape::Alpha]),
+            0..15
+        ))
+    );
+}
+
+#[test]
+fn test_glyph_tokenizer_circle_is_permitted() {
+    let mut lex = GlyphTokenizer::new("@circle@x");
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((
+            Token::SymexSyllable(Script::Normal, vec![GlyphShape::Circle, GlyphShape::x]),
+            0..9
+        ))
+    );
+}
+
+#[test]
+fn test_glyph_tokenizer_three_character_compound_characters_are_permitted() {
+    let mut lex = GlyphTokenizer::new("@circle@@square@z");
+    assert_eq!(
+        lex.get_next_spanned_token(),
+        Some((
+            Token::SymexSyllable(
+                Script::Normal,
+                vec![GlyphShape::Circle, GlyphShape::Square, GlyphShape::z]
+            ),
+            0..17
+        ))
+    );
+}
