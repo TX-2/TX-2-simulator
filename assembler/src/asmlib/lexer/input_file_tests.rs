@@ -2,7 +2,7 @@ use std::fs::OpenOptions;
 use std::io::{BufReader, Read};
 use std::path::PathBuf;
 
-use super::{Lexer, Token};
+use super::{super::glyph::Elevated, Lexer, Token, TokenValue};
 
 fn get_test_input_file_name(relative_to_manifest: &str) -> PathBuf {
     let mut location = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -43,7 +43,11 @@ fn run_scan_test(input_relative_path: &str) {
     };
 
     for token in scan_file(&source_file_body) {
-        if let Token::Error(e) = token {
+        if let Token(Elevated {
+            inner: TokenValue::Error(e),
+            ..
+        }) = token
+        {
             panic!(
                 "should be able to scan file {input_relative_path} with the lexer, but this failed: {e}"
             );

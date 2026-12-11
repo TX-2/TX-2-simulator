@@ -14,7 +14,7 @@ use base::charset::Script;
 use super::{
     super::{
         ast::{ArithmeticExpression, Operator},
-        glyph::GlyphShape,
+        glyph::{Elevated, GlyphShape, elevate},
         manuscript::{
             MacroBodyLine, MacroDefinition, MacroDummyParameters, MacroInvocation, MacroParameter,
             MacroParameterBindings, MacroParameterValue,
@@ -33,6 +33,7 @@ use super::{
 pub(crate) struct UnparsedMacroDefinitionsParser_;
 
 use lexer::Token as Tok;
+use lexer::TokenValue;
 
 const META_COMMAND_DEF: [GlyphShape; 3] = [GlyphShape::D, GlyphShape::E, GlyphShape::F];
 const META_COMMAND_EMD: [GlyphShape; 3] = [GlyphShape::E, GlyphShape::M, GlyphShape::D];
@@ -43,7 +44,7 @@ where
     E: extra::ParserExtra<'src, I>,
 {
     while let Some(t) = inp.next_maybe().as_deref() {
-        if t == &Tok::Newline {
+        if t.value() == &TokenValue::Newline {
             return;
         }
     }
@@ -58,7 +59,7 @@ where
     I: Input<'src, Token = Tok, Span = chumsky::span::SimpleSpan>,
     E: extra::ParserExtra<'src, I>,
 {
-    use super::Script::Normal;
+    use super::Script;
 
     loop {
         let before = inp.cursor();
@@ -67,23 +68,29 @@ where
                 return None;
             }
             Some(first_tok) => {
-                match first_tok {
-                    Tok::Newline => {
+                if first_tok.script() != Script::Normal {
+                    discard_to_eol(inp);
+                }
+                match first_tok.value() {
+                    TokenValue::Newline => {
                         // Since we found a newline, we don't want to
                         // call discard_to_eol.
                     }
-                    Tok::Hand(Normal) => {
+                    TokenValue::Hand => {
                         match inp.next_maybe().as_deref() {
                             None => {
                                 return None;
                             }
                             Some(second_tok) => {
-                                match second_tok {
-                                    Tok::Newline => {
+                                if second_tok.script() != Script::Normal {
+                                    discard_to_eol(inp);
+                                }
+                                match second_tok.value() {
+                                    TokenValue::Newline => {
                                         // Since we found a newline, we don't
                                         // want to call discard_to_eol.
                                     }
-                                    Tok::Hand(Normal) => {
+                                    TokenValue::Hand => {
                                         return Some(before);
                                     }
                                     _other => {
@@ -113,14 +120,17 @@ where
     I: Input<'src, Token = Tok, Span = chumsky::span::SimpleSpan>,
     E: extra::ParserExtra<'src, I>,
 {
-    use super::Script::Normal;
+    use super::Script;
     loop {
         let Some(before) = advance_to_double_hand(inp) else {
             // There are no more ☛☛
             return Ok(None);
         };
         match inp.next_maybe().as_deref() {
-            found @ Some(Tok::SymexSyllable(Normal, actual_cmd)) => {
+            found @ Some(Tok(Elevated {
+                inner: TokenValue::SymexSyllable(actual_cmd),
+                script: Script::Normal,
+            })) => {
                 if actual_cmd.as_slice() == expected_cmd.as_slice() {
                     return Ok(Some(before));
                 } else if actual_cmd.as_slice() == META_COMMAND_EMD.as_slice() {
@@ -384,6 +394,10 @@ fn macro_terminator<'a, I>() -> impl Parser<'a, I, Tok, ExtraWithoutContext<'a>>
 where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
+    fn normal_tok(value: TokenValue) -> Tok {
+        Tok::new(elevate(Script::Normal, value))
+    }
+
     // This list of 16 allowed terminators is exhaustive, see section
     // 6-4.5 of the TX-2 User Handbook.
     //
@@ -405,22 +419,22 @@ where
     // above the line and looks rounder.  So I conclude that the
     // separator character is a comma.
     choice((
-        just(Tok::Hand(Script::Normal)),
-        just(Tok::Comma(Script::Normal)),
-        just(Tok::Equals(Script::Normal)),
-        just(Tok::Arrow(Script::Normal)),
-        just(Tok::Pipe(Script::Normal)),
-        just(Tok::ProperSuperset(Script::Normal)),
-        just(Tok::IdenticalTo(Script::Normal)),
-        just(Tok::Tilde(Script::Normal)),
-        just(Tok::LessThan(Script::Normal)),
-        just(Tok::GreaterThan(Script::Normal)),
-        just(Tok::Intersection(Script::Normal)),
-        just(Tok::Union(Script::Normal)),
-        just(Tok::Solidus(Script::Normal)),
-        just(Tok::Times(Script::Normal)),
-        just(Tok::LogicalOr(Script::Normal)),
-        just(Tok::LogicalAnd(Script::Normal)),
+        just(normal_tok(TokenValue::Hand)),
+        just(normal_tok(TokenValue::Comma)),
+        just(normal_tok(TokenValue::Equals)),
+        just(normal_tok(TokenValue::Arrow)),
+        just(normal_tok(TokenValue::Pipe)),
+        just(normal_tok(TokenValue::ProperSuperset)),
+        just(normal_tok(TokenValue::IdenticalTo)),
+        just(normal_tok(TokenValue::Tilde)),
+        just(normal_tok(TokenValue::LessThan)),
+        just(normal_tok(TokenValue::GreaterThan)),
+        just(normal_tok(TokenValue::Intersection)),
+        just(normal_tok(TokenValue::Union)),
+        just(normal_tok(TokenValue::Solidus)),
+        just(normal_tok(TokenValue::Times)),
+        just(normal_tok(TokenValue::LogicalOr)),
+        just(normal_tok(TokenValue::LogicalAnd)),
     ))
     .labelled("macro terminator")
 }
@@ -464,13 +478,17 @@ where
 
 type ParsedMacroArg = Option<MacroParameterValue>;
 
-fn macro_terminator_operator(token: &Tok, script: Script) -> Option<Operator> {
-    match token {
-        Tok::Solidus(got) if *got == script => Some(Operator::Divide),
-        Tok::Times(got) if *got == script => Some(Operator::Multiply),
-        Tok::LogicalOr(got) if *got == script => Some(Operator::LogicalOr),
-        Tok::LogicalAnd(got) if *got == script => Some(Operator::LogicalAnd),
-        _ => None,
+fn macro_terminator_operator(token: &Tok, script_ecpected: Script) -> Option<Operator> {
+    if token.script() == script_ecpected {
+        match token.value() {
+            TokenValue::Solidus => Some(Operator::Divide),
+            TokenValue::Times => Some(Operator::Multiply),
+            TokenValue::LogicalOr => Some(Operator::LogicalOr),
+            TokenValue::LogicalAnd => Some(Operator::LogicalAnd),
+            _ => None,
+        }
+    } else {
+        None
     }
 }
 
@@ -501,8 +519,12 @@ fn split_macro_argument(
 
 fn is_macro_argument_boundary(token: &Tok) -> bool {
     matches!(
-        token,
-        Tok::Newline | Tok::RightBrace(Script::Normal) | Tok::RightParen(Script::Normal)
+        (token.script(), token.value()),
+        (_, TokenValue::Newline)
+            | (
+                Script::Normal,
+                TokenValue::RightBrace | TokenValue::RightParen
+            )
     )
 }
 
@@ -639,30 +661,36 @@ where
 
                 let span = inp.span_since(&before);
                 if got == param_def.preceding_terminator {
-                    let parsed_arg =
-                        if inp.peek_maybe().as_deref() == Some(&Tok::LeftParen(Script::Normal)) {
-                            let checkpoint = inp.save();
-                            let nested_start = inp.cursor();
-                            inp.next_maybe();
-                            match self.parse(inp) {
-                                Ok(invocation)
-                                    if inp.peek_maybe().as_deref()
-                                        == Some(&Tok::RightParen(Script::Normal)) =>
-                                {
-                                    inp.next_maybe();
-                                    (
-                                        inp.span_since(&nested_start),
-                                        Some(MacroParameterValue::Expansion(Box::new(invocation))),
-                                    )
-                                }
-                                Ok(_) | Err(_) => {
-                                    inp.rewind(checkpoint);
-                                    inp.parse(&self.expr_parser)?
-                                }
+                    let parsed_arg = if inp.peek_maybe().as_deref()
+                        == Some(&Tok(Elevated {
+                            script: Script::Normal,
+                            inner: TokenValue::LeftParen,
+                        })) {
+                        let checkpoint = inp.save();
+                        let nested_start = inp.cursor();
+                        inp.next_maybe();
+                        match self.parse(inp) {
+                            Ok(invocation)
+                                if inp.peek_maybe().as_deref()
+                                    == Some(&Tok(Elevated {
+                                        script: Script::Normal,
+                                        inner: TokenValue::RightParen,
+                                    })) =>
+                            {
+                                inp.next_maybe();
+                                (
+                                    inp.span_since(&nested_start),
+                                    Some(MacroParameterValue::Expansion(Box::new(invocation))),
+                                )
                             }
-                        } else {
-                            inp.parse(&self.expr_parser)?
-                        };
+                            Ok(_) | Err(_) => {
+                                inp.rewind(checkpoint);
+                                inp.parse(&self.expr_parser)?
+                            }
+                        }
+                    } else {
+                        inp.parse(&self.expr_parser)?
+                    };
                     match parsed_arg {
                         (
                             _,
@@ -869,6 +897,7 @@ mod tests {
                     HoldBit, InstructionFragment, InstructionSequence, LiteralValue,
                     SymbolOrLiteral, Tag, TaggedProgramInstruction, UntaggedProgramInstruction,
                 },
+                glyph::elevate,
                 manuscript::{
                     MacroBody, MacroBodyLine, MacroDefinition, MacroDummyParameters,
                     MacroInvocation, MacroParameter, MacroParameterBindings, MacroParameterValue,
@@ -879,7 +908,7 @@ mod tests {
                 symtab::{ExplicitDefinition, ExplicitSymbolTable},
             },
             SignedAtom, grammar,
-            lexer::Token,
+            lexer::{Token, TokenValue},
             tests::{
                 assignment_of_literal, atom_to_fragment, no_state_setup, notags,
                 parse_source_file_successfully, parse_successfully_with, parse_with, span,
@@ -944,7 +973,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A01".to_string()),
                 span: span(0..9),
-                preceding_terminator: Token::Hand(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::Hand))
             }
         );
 
@@ -957,7 +986,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A02".to_string()),
                 span: span(0..10),
-                preceding_terminator: Token::Comma(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::Comma)),
             }
         );
 
@@ -966,7 +995,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A03".to_string()),
                 span: span(0..4),
-                preceding_terminator: Token::Equals(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::Equals)),
             }
         );
 
@@ -979,7 +1008,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A04".to_string()),
                 span: span(0..8),
-                preceding_terminator: Token::Arrow(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::Arrow)),
             }
         );
 
@@ -990,7 +1019,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A04".to_string()),
                 span: span(0..5),
-                preceding_terminator: Token::Arrow(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::Arrow)),
             }
         );
 
@@ -999,7 +1028,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A05".to_string()),
                 span: span(0..4),
-                preceding_terminator: Token::Pipe(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::Pipe)),
             }
         );
 
@@ -1008,7 +1037,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A06".to_string()),
                 span: span(0..6),
-                preceding_terminator: Token::ProperSuperset(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::ProperSuperset)),
             }
         );
 
@@ -1017,7 +1046,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A07".to_string()),
                 span: span(0..6),
-                preceding_terminator: Token::IdenticalTo(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::IdenticalTo)),
             }
         );
 
@@ -1030,7 +1059,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A07".to_string()),
                 span: span(0..9),
-                preceding_terminator: Token::IdenticalTo(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::IdenticalTo)),
             }
         );
 
@@ -1039,7 +1068,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A08".to_string()),
                 span: span(0..4),
-                preceding_terminator: Token::Tilde(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::Tilde)),
             }
         );
 
@@ -1048,7 +1077,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A09".to_string()),
                 span: span(0..4),
-                preceding_terminator: Token::LessThan(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::LessThan)),
             }
         );
 
@@ -1057,7 +1086,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A10".to_string()),
                 span: span(0..4),
-                preceding_terminator: Token::GreaterThan(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::GreaterThan)),
             }
         );
 
@@ -1066,7 +1095,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A11".to_string()),
                 span: span(0..6),
-                preceding_terminator: Token::Intersection(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::Intersection)),
             }
         );
 
@@ -1075,7 +1104,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A12".to_string()),
                 span: span(0..6),
-                preceding_terminator: Token::Union(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::Union)),
             }
         );
 
@@ -1084,7 +1113,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A13".to_string()),
                 span: span(0..4),
-                preceding_terminator: Token::Solidus(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::Solidus)),
             }
         );
 
@@ -1093,7 +1122,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A14".to_string()),
                 span: span(0..5),
-                preceding_terminator: Token::Times(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::Times)),
             }
         );
 
@@ -1102,7 +1131,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A15".to_string()),
                 span: span(0..6),
-                preceding_terminator: Token::LogicalOr(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::LogicalOr)),
             }
         );
 
@@ -1111,7 +1140,7 @@ mod tests {
             MacroParameter {
                 name: SymbolName::from("A16".to_string()),
                 span: span(0..6),
-                preceding_terminator: Token::LogicalAnd(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::LogicalAnd)),
             }
         );
     }
@@ -1128,17 +1157,17 @@ mod tests {
                 MacroParameter {
                     name: SymbolName::from("X".to_string()),
                     span: span(0..2),
-                    preceding_terminator: Token::Equals(Script::Normal),
+                    preceding_terminator: Token(elevate(Script::Normal, TokenValue::Equals)),
                 },
                 MacroParameter {
                     name: SymbolName::from("YZ".to_string()),
                     span: span(2..10),
-                    preceding_terminator: Token::Hand(Script::Normal),
+                    preceding_terminator: Token(elevate(Script::Normal, TokenValue::Hand)),
                 },
                 MacroParameter {
                     name: SymbolName::from("P".to_string()),
                     span: span(10..16),
-                    preceding_terminator: Token::Arrow(Script::Normal),
+                    preceding_terminator: Token(elevate(Script::Normal, TokenValue::Arrow)),
                 },
             ])
         );
@@ -1152,7 +1181,10 @@ mod tests {
         let got = parse_successfully_with(input, macro_definition(), no_state_setup);
         let expected = MacroDefinition {
             name: SymbolName::from("MYMACRO".to_string()),
-            params: MacroDummyParameters::Zero(Token::IdenticalTo(Script::Normal)),
+            params: MacroDummyParameters::Zero(Token(elevate(
+                Script::Normal,
+                TokenValue::IdenticalTo,
+            ))),
             body: MacroBody::default(),
             span: span(0..30),
         };
@@ -1175,7 +1207,7 @@ mod tests {
             params: MacroDummyParameters::OneOrMore(vec![MacroParameter {
                 name: SymbolName::from("Q".to_string()),
                 span: span(14..16),
-                preceding_terminator: Token::Pipe(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::Pipe)),
             }]),
             body: vec![MacroBodyLine::Instruction(
                 TaggedProgramInstruction::single(
@@ -1211,7 +1243,7 @@ mod tests {
                     params: MacroDummyParameters::OneOrMore(vec![MacroParameter {
                         name: SymbolName::from("Q"),
                         span: span(14..16),
-                        preceding_terminator: Token::Pipe(Script::Normal),
+                        preceding_terminator: Token(elevate(Script::Normal, TokenValue::Pipe)),
                     }]),
                     body: vec![MacroBodyLine::Instruction(
                         TaggedProgramInstruction::single(
@@ -1242,7 +1274,7 @@ mod tests {
             params: MacroDummyParameters::OneOrMore(vec![MacroParameter {
                 name: SymbolName::from("A1"),
                 span: span(10..12),
-                preceding_terminator: Token::Tilde(Script::Normal),
+                preceding_terminator: Token(elevate(Script::Normal, TokenValue::Tilde)),
             }]),
             body: vec![MacroBodyLine::Instruction(TaggedProgramInstruction {
                 span: span(0..24),
@@ -1305,10 +1337,10 @@ mod tests {
         let macro_definition_moveb = MacroDefinition {
             name: SymbolName::from("MOVEB"),
             params: MacroDummyParameters::OneOrMore(vec![
-                parameter("A", Token::Pipe(Script::Normal)),
-                parameter("B", Token::Times(Script::Normal)),
-                parameter("C", Token::Arrow(Script::Normal)),
-                parameter("D", Token::Times(Script::Normal)),
+                parameter("A", Token(elevate(Script::Normal, TokenValue::Pipe))),
+                parameter("B", Token(elevate(Script::Normal, TokenValue::Times))),
+                parameter("C", Token(elevate(Script::Normal, TokenValue::Arrow))),
+                parameter("D", Token(elevate(Script::Normal, TokenValue::Times))),
             ]),
             body: MacroBody::from(Vec::new()),
             span: span(0..0),
@@ -1558,7 +1590,10 @@ mod tests {
                 SymbolName::from("MYMACRO"),
                 MacroDefinition {
                     name: SymbolName::from("MYMACRO"),
-                    params: MacroDummyParameters::Zero(Token::IdenticalTo(Script::Normal)),
+                    params: MacroDummyParameters::Zero(Token(elevate(
+                        Script::Normal,
+                        TokenValue::IdenticalTo,
+                    ))),
                     body: vec![
                         MacroBodyLine::Equality(assignment_of_literal(
                             "X",

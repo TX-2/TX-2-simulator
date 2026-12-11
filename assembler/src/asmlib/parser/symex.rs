@@ -7,9 +7,12 @@ use chumsky::Parser;
 use chumsky::input::ValueInput;
 use chumsky::prelude::*;
 
-use super::super::lexer::DOT_STR;
+use super::super::lexer::{DOT_STR, TokenValue};
 use super::super::span::Span;
-use super::super::{glyph::GlyphShape, symbol::SymbolName};
+use super::super::{
+    glyph::{Elevated, GlyphShape, elevate},
+    symbol::SymbolName,
+};
 use super::helpers::{self};
 use super::{ExtraWithoutContext, Tok, opcode_code};
 
@@ -27,7 +30,10 @@ where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
     select! {
-        Tok::Digits(script, literal) if script == script_required => literal,
+        Tok(Elevated {
+            inner: TokenValue::Digits(literal),
+            script,
+        }) if script == script_required => literal,
     }
     .map(|literal| {
         let maybe_dot: Option<GlyphShape> = if literal.has_trailing_dot() {
@@ -58,7 +64,7 @@ fn one_dot<'a, I>(
 where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
-    just(Tok::Dot(script_required))
+    just(Tok(elevate(script_required, TokenValue::Dot)))
         .to(GlyphShape::Dot)
         .labelled(DOT_STR)
 }
@@ -95,7 +101,10 @@ where
     // named "X@dot@" and the second being a reference to a macro
     // called X with the dot as its terminator.
     let without_dot = select! {
-        Tok::SymexSyllable(script, name) if script == script_required => name,
+        Tok(Elevated {
+            inner: TokenValue::SymexSyllable(name),
+            script,
+        }) if script == script_required => name,
     };
 
     choice((

@@ -72,14 +72,6 @@ impl NumericLiteral {
         helpers::make_num(self.digits.as_str(), self.has_trailing_dot, mode)
     }
 
-    pub(crate) fn append_digits_of_literal(&mut self, other: &NumericLiteral) {
-        assert!(!other.has_trailing_dot);
-        self.digits.push_str(&other.digits);
-        for g in &other.glyphs {
-            self.glyphs.push(*g);
-        }
-    }
-
     pub(crate) fn has_trailing_dot(&self) -> bool {
         self.has_trailing_dot
     }
@@ -122,22 +114,29 @@ impl Display for ErrorTokenKind {
 
 /// The parser consumes these tokens.
 #[derive(Debug, PartialEq, Eq, Clone)]
-pub(crate) enum Token {
+pub(crate) struct Token(pub(crate) Elevated<TokenValue>);
+
+pub(crate) const fn tokvalue(script: Script, value: TokenValue) -> Token {
+    Token(elevate(script, value))
+}
+
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub(crate) enum TokenValue {
     // In order for the parser to recover from tokenization errors, we
     // need to be able to emit an error token.
     Error(ErrorTokenKind),
-    LeftBrace(Script),
-    RightBrace(Script),
+    LeftBrace,
+    RightBrace,
     Newline,
     Tab,
 
     /// The parser currently only handled parenthesised expressions in
     /// normal script.
-    LeftParen(Script),
+    LeftParen,
 
     /// The parser currently only handled parenthesised expressions in
     /// normal script.
-    RightParen(Script),
+    RightParen,
 
     /// Accept either 'h' or ':' signalling the hold bit (of the
     /// instruction word) should be set.  The documentation seems to
@@ -148,10 +147,10 @@ pub(crate) enum Token {
     /// section 6-3.2, "RULES FOR SYMEX FORMATION".
     Hold,
     NotHold, // handled specially, there is no glyph for this.
-    Arrow(Script),
-    Hand(Script),
-    Hash(Script),
-    Equals(Script),
+    Arrow,
+    Hand,
+    Hash,
+    Equals,
 
     /// Asterisk is used quite heavily (indicating deferred addressing)
     /// but while the TX-2 supports superscript and subscript
@@ -160,37 +159,37 @@ pub(crate) enum Token {
     /// macro terminators (6-4.5).  However, they are valid as part of
     /// a superposed character sequence making up a compound-character
     /// macro name.
-    Asterisk(Script),
+    Asterisk,
 
-    Pipe(Script),
-    DoublePipe(Script),
-    ProperSuperset(Script),
-    SubsetOf(Script),
-    IdenticalTo(Script),
-    Tilde(Script),
-    LessThan(Script),
-    GreaterThan(Script),
-    Query(Script), // question mark, i.e. "?"
-    Intersection(Script),
-    Union(Script),
+    Pipe,
+    DoublePipe,
+    ProperSuperset,
+    SubsetOf,
+    IdenticalTo,
+    Tilde,
+    LessThan,
+    GreaterThan,
+    Query, // question mark, i.e. "?"
+    Intersection,
+    Union,
 
     /// Solidus is often called "slash" but people often confuse slash
     /// and backslash.  So we don't call it either.
-    Solidus(Script),
+    Solidus,
 
     // @plus@ is actually not the correct glyph name, following sub.py.
-    Plus(Script),
-    Minus(Script),
-    Times(Script),
-    LogicalOr(Script),
-    LogicalAnd(Script),
-    LogicalXor(Script),
+    Plus,
+    Minus,
+    Times,
+    LogicalOr,
+    LogicalAnd,
+    LogicalXor,
 
     // Any unary "-" is handled in the parser.
-    Digits(Script, NumericLiteral),
+    Digits(NumericLiteral),
 
     // Used as the index component of instructions like MKZ₄.₁₀
-    BitPosition(Script, String, String),
+    BitPosition(String, String),
 
     // TODO: missing from this are: overbar, square, circle.
     /// The rules concerning which characters can be part of a symex
@@ -201,7 +200,7 @@ pub(crate) enum Token {
     /// differently in some circumstances (it is a macro terminator).
     /// However it is part of a valid symex also, and so we will need
     /// to parse it as such.
-    SymexSyllable(Script, Vec<GlyphShape>),
+    SymexSyllable(Vec<GlyphShape>),
 
     // If change the representation of the dot in the token
     // definition, please also change DOT_CHAR.
@@ -214,57 +213,120 @@ pub(crate) enum Token {
     // we do not allow Dot inside Symex syllables - with the idea that
     // this will help us to correctly process them when used as macro
     // terminators.
-    Dot(Script),
-    Comma(Script),
+    Dot,
+    Comma,
+}
+
+impl TokenValue {
+    fn push(self, g: GlyphShape) -> (TokenValue, Option<TokenValue>) {
+        if matches!(g, GlyphShape::Space | GlyphShape::Tab) {
+            return (self, None);
+        }
+        match self {
+            non_combining @ (TokenValue::Tab
+            | TokenValue::Newline
+            | TokenValue::Error(_)
+            | TokenValue::LeftBrace
+            | TokenValue::RightBrace
+            | TokenValue::LeftParen
+            | TokenValue::RightParen
+            | TokenValue::Hold
+            | TokenValue::NotHold
+            | TokenValue::Arrow
+            | TokenValue::Hand
+            | TokenValue::Hash
+            | TokenValue::Equals
+            | TokenValue::Asterisk
+            | TokenValue::Pipe
+            | TokenValue::DoublePipe
+            | TokenValue::ProperSuperset
+            | TokenValue::SubsetOf
+            | TokenValue::IdenticalTo
+            | TokenValue::Tilde
+            | TokenValue::LessThan
+            | TokenValue::GreaterThan
+            | TokenValue::Query
+            | TokenValue::Intersection
+            | TokenValue::Union
+            | TokenValue::Solidus
+            | TokenValue::Plus
+            | TokenValue::Times
+            | TokenValue::LogicalOr
+            | TokenValue::LogicalAnd
+            | TokenValue::LogicalXor) => (non_combining, glyph_shape_to_token_value(g)),
+            TokenValue::Minus => {
+                if g == GlyphShape::GreaterThan {
+                    // This is a convenient short-hand, though this
+                    // does not match the behaviour of the TX-2's M4
+                    // assembler.
+                    (TokenValue::Arrow, None)
+                } else {
+                    (TokenValue::Minus, glyph_shape_to_token_value(g))
+                }
+            }
+            TokenValue::Digits(literal) => combine_literal(literal, g),
+            TokenValue::BitPosition(quarter, bit) => combine_bit_position(quarter, bit, g),
+            TokenValue::SymexSyllable(glyphs) => match glyphs.as_slice() {
+                &[GlyphShape::Overbar] if g == GlyphShape::h => (TokenValue::NotHold, None),
+                _ => combine_symex(glyphs, g),
+            },
+            TokenValue::Dot => {
+                let glyphs: Vec<GlyphShape> = vec![GlyphShape::Dot, g];
+                (TokenValue::SymexSyllable(glyphs), None)
+            }
+            TokenValue::Comma => (self, glyph_shape_to_token_value(g)),
+        }
+    }
 }
 
 impl Display for Token {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut write_elevated = |script: &Script, s: &str| -> std::fmt::Result {
-            let el = elevate(*script, s);
+        let script: Script = self.0.script();
+        let mut write_elevated = |s: &str| -> std::fmt::Result {
+            let el = elevate(script, s);
             write!(f, "{el}")
         };
-
-        match self {
-            Token::Error(msg) => write!(f, "(error: {msg})"),
-            Token::LeftBrace(script) => write_elevated(script, "{"),
-            Token::RightBrace(script) => write_elevated(script, "}"),
-            Token::Newline => f.write_char('\n'),
-            Token::Tab => f.write_char('\t'),
-            Token::LeftParen(script) => write_elevated(script, "("),
-            Token::RightParen(script) => write_elevated(script, ")"),
-            Token::Hold => f.write_char('h'),
-            Token::NotHold => f.write_char('ℏ'),
-            Token::Arrow(script) => write_elevated(script, "->"),
-            Token::Hand(script) => write_elevated(script, "☛"),
-            Token::Asterisk(script) => write_elevated(script, "*"),
-            Token::Dot(script) => write_elevated(script, DOT_STR),
-            Token::Hash(script) => write_elevated(script, "#"),
-            Token::Equals(script) => write_elevated(script, "="),
-            Token::Pipe(script) => write_elevated(script, "|"),
-            Token::DoublePipe(script) => write_elevated(script, "‖"), // U+2016
-            Token::ProperSuperset(script) => write_elevated(script, "⊃"), // U+2283
-            Token::SubsetOf(script) => write_elevated(script, "⊂"),   // U+2282
-            Token::IdenticalTo(script) => write_elevated(script, "≡"),
-            Token::Tilde(script) => write_elevated(script, "~"),
-            Token::LessThan(script) => write_elevated(script, "<"),
-            Token::GreaterThan(script) => write_elevated(script, ">"),
-            Token::Query(script) => write_elevated(script, "?"),
-            Token::Intersection(script) => write_elevated(script, "∩"),
-            Token::Union(script) => write_elevated(script, "∪"),
-            Token::Solidus(script) => write_elevated(script, "/"),
-            Token::Plus(script) => write_elevated(script, "+"),
-            Token::Minus(script) => write_elevated(script, "-"),
-            Token::Times(script) => write_elevated(script, "×"),
-            Token::LogicalOr(script) => write_elevated(script, "∨"),
-            Token::LogicalAnd(script) => write_elevated(script, "∧"),
-            Token::LogicalXor(script) => write_elevated(script, "⊻"),
-            Token::Digits(script, numeric_literal) => {
-                write!(f, "{}", elevate(*script, numeric_literal.to_string()))
+        let kind: &TokenValue = self.0.get();
+        match kind {
+            TokenValue::Error(msg) => write!(f, "(error: {msg})"),
+            TokenValue::LeftBrace => write_elevated("{"),
+            TokenValue::RightBrace => write_elevated("}"),
+            TokenValue::Newline => f.write_char('\n'),
+            TokenValue::Tab => f.write_char('\t'),
+            TokenValue::LeftParen => write_elevated("("),
+            TokenValue::RightParen => write_elevated(")"),
+            TokenValue::Hold => f.write_char('h'),
+            TokenValue::NotHold => f.write_char('ℏ'),
+            TokenValue::Arrow => write_elevated("->"),
+            TokenValue::Hand => write_elevated("☛"),
+            TokenValue::Asterisk => write_elevated("*"),
+            TokenValue::Dot => write_elevated(DOT_STR),
+            TokenValue::Hash => write_elevated("#"),
+            TokenValue::Equals => write_elevated("="),
+            TokenValue::Pipe => write_elevated("|"),
+            TokenValue::DoublePipe => write_elevated("‖"), // U+2016
+            TokenValue::ProperSuperset => write_elevated("⊃"), // U+2283
+            TokenValue::SubsetOf => write_elevated("⊂"),   // U+2282
+            TokenValue::IdenticalTo => write_elevated("≡"),
+            TokenValue::Tilde => write_elevated("~"),
+            TokenValue::LessThan => write_elevated("<"),
+            TokenValue::GreaterThan => write_elevated(">"),
+            TokenValue::Query => write_elevated("?"),
+            TokenValue::Intersection => write_elevated("∩"),
+            TokenValue::Union => write_elevated("∪"),
+            TokenValue::Solidus => write_elevated("/"),
+            TokenValue::Plus => write_elevated("+"),
+            TokenValue::Minus => write_elevated("-"),
+            TokenValue::Times => write_elevated("×"),
+            TokenValue::LogicalOr => write_elevated("∨"),
+            TokenValue::LogicalAnd => write_elevated("∧"),
+            TokenValue::LogicalXor => write_elevated("⊻"),
+            TokenValue::Digits(numeric_literal) => {
+                write!(f, "{}", elevate(script, numeric_literal.to_string()))
             }
-            Token::BitPosition(script, quarter, bit) => {
-                let q_string = elevate(*script, quarter.clone());
-                let bit_string = elevate(*script, bit.clone());
+            TokenValue::BitPosition(quarter, bit) => {
+                let q_string = elevate(script, quarter.clone());
+                let bit_string = elevate(script, bit.clone());
                 let dotname = match script {
                     Script::Normal => "@dot@",
                     Script::Sub => "@sub_dot@",
@@ -272,10 +334,188 @@ impl Display for Token {
                 };
                 write!(f, "{q_string}{dotname}{bit_string}")
             }
-            Token::SymexSyllable(script, name) => {
-                write!(f, "{}", elevate(*script, name.as_slice()))
+            TokenValue::SymexSyllable(name) => {
+                write!(f, "{}", elevate(script, name.as_slice()))
             }
-            Token::Comma(script) => write_elevated(script, ","),
+            TokenValue::Comma => write_elevated(","),
+        }
+    }
+}
+
+fn must_be_in_compound_symex(g: GlyphShape) -> bool {
+    matches!(
+        g,
+        GlyphShape::Backspace
+            | GlyphShape::Square
+            | GlyphShape::Circle
+            | GlyphShape::Overbar
+            | GlyphShape::Underscore
+    )
+}
+
+fn is_compound_symex(glyphs: &[GlyphShape]) -> bool {
+    glyphs.iter().any(|g| must_be_in_compound_symex(*g))
+}
+
+fn combine_symex(
+    mut glyphs: Vec<GlyphShape>,
+    next_glyph: GlyphShape,
+) -> (TokenValue, Option<TokenValue>) {
+    let is_terminator = next_glyph.is_symex_terminator() || next_glyph.is_macro_terminator();
+    let accept: bool = if is_terminator {
+        // If the next glyph is a symex terminator, then it cannot be
+        //  part of a symex.  See item 8 of section 6-2.3, "RULES FOR
+        //  SYMEX FORMATION" in the TX-2 Users Handbook.
+        false
+    } else {
+        // Apply the rules in item 7 of section 6-2.3, "RULES FOR
+        // SYMEX FORMATION" in the TX-2 Users Handbook.
+        if next_glyph == GlyphShape::Backspace && glyphs.contains(&GlyphShape::Backspace) {
+            // Too many backspaces; there is a limit of one.
+            false
+        } else if is_compound_symex(&glyphs) {
+            // Symexes containing a compound characer can be two or
+            // three characters only.  We cannot apply the "at least
+            // two" part of this rule here, though.
+            glyphs.len() < 3
+        } else {
+            true
+        }
+    };
+    if accept {
+        // `next_glyph` can be part of the existing symex, so add it.
+        glyphs.push(next_glyph);
+        (TokenValue::SymexSyllable(glyphs), None)
+    } else {
+        // `next_glyph` cannot be part of the existing symex, to it
+        // must be the first glyph in a new token (if it can be part
+        // of a token at all).
+        let current_token = TokenValue::SymexSyllable(glyphs);
+        let maybe_next_token: Option<TokenValue> = glyph_shape_to_token_value(next_glyph);
+        (current_token, maybe_next_token)
+    }
+}
+
+fn digit_of_glyph(g: GlyphShape) -> Option<char> {
+    match g {
+        GlyphShape::Digit0 => Some('0'),
+        GlyphShape::Digit1 => Some('1'),
+        GlyphShape::Digit2 => Some('2'),
+        GlyphShape::Digit3 => Some('3'),
+        GlyphShape::Digit4 => Some('4'),
+        GlyphShape::Digit5 => Some('5'),
+        GlyphShape::Digit6 => Some('6'),
+        GlyphShape::Digit7 => Some('7'),
+        GlyphShape::Digit8 => Some('8'),
+        GlyphShape::Digit9 => Some('9'),
+        _ => None,
+    }
+}
+
+fn combine_literal(
+    literal: NumericLiteral,
+    next_glyph: GlyphShape,
+) -> (TokenValue, Option<TokenValue>) {
+    if let Some(next_digit) = digit_of_glyph(next_glyph) {
+        let NumericLiteral {
+            mut digits,
+            mut glyphs,
+            has_trailing_dot,
+        } = literal;
+        if has_trailing_dot {
+            let bit_pos_string: String = {
+                let mut s = String::new();
+                s.push(next_digit);
+                s
+            };
+            (TokenValue::BitPosition(digits, bit_pos_string), None)
+        } else {
+            glyphs.push(next_glyph);
+            digits.push(next_digit);
+            (
+                TokenValue::Digits(NumericLiteral {
+                    digits,
+                    glyphs,
+                    has_trailing_dot,
+                }),
+                None,
+            )
+        }
+    } else if next_glyph == GlyphShape::Dot && !literal.has_trailing_dot {
+        let literal_with_dot = TokenValue::Digits(NumericLiteral {
+            has_trailing_dot: true,
+            ..literal
+        });
+        (literal_with_dot, None)
+    } else {
+        let symex: TokenValue = convert_literal_to_symex_token_value(literal.clone());
+        match symex.push(next_glyph) {
+            (_, Some(unmerged_token_value)) => {
+                // We cannot actually append the glyph, so we actually
+                // don't want to convert the literal to a symex after
+                // all.
+                (TokenValue::Digits(literal), Some(unmerged_token_value))
+            }
+            (t, None) => (t, None),
+        }
+    }
+}
+
+fn combine_bit_position(
+    quarter: String,
+    mut bit: String,
+    next_glyph: GlyphShape,
+) -> (TokenValue, Option<TokenValue>) {
+    if let Some(digit) = digit_of_glyph(next_glyph) {
+        bit.push(digit);
+        (TokenValue::BitPosition(quarter, bit), None)
+    } else {
+        let symex: TokenValue = convert_bit_position_to_symex(&quarter, &bit);
+        let (existing, maybe_next) = symex.push(next_glyph);
+        if let Some(next) = maybe_next {
+            // We were not able to merge `next_glyph` onto the end of the symex,
+            // and so we should retain the original bit position specifier
+            // instead of returning the symex.
+            (TokenValue::BitPosition(quarter, bit), Some(next))
+        } else {
+            (existing, None)
+        }
+    }
+}
+
+impl Token {
+    pub(crate) fn new(value: Elevated<TokenValue>) -> Token {
+        Token(value)
+    }
+
+    pub(crate) fn script(&self) -> Script {
+        self.0.script()
+    }
+
+    pub(crate) fn value(&self) -> &TokenValue {
+        self.0.get()
+    }
+
+    pub(crate) fn take(self) -> (Script, TokenValue) {
+        self.0.take()
+    }
+
+    fn push(self, g: Elevated<GlyphShape>) -> (Token, Option<Token>) {
+        let existing_script: Script = self.script();
+        let (new_script, new_shape) = g.take();
+        let build = |value: TokenValue| Token(elevate(existing_script, value));
+        let (script, token_value) = self.take();
+        if script == g.script() {
+            match token_value.push(new_shape) {
+                (val, None) => (build(val), None),
+                (val1, Some(val2)) => (build(val1), Some(build(val2))),
+            }
+        } else {
+            (
+                Token(elevate(script, token_value)),
+                glyph_shape_to_token_value(new_shape)
+                    .map(|new_token_val| Token(elevate(new_script, new_token_val))),
+            )
         }
     }
 }
@@ -357,7 +597,7 @@ impl Iterator for GlyphRecognizer<'_> {
     }
 }
 
-fn make_digits_token(script: Script, shape: GlyphShape, ch: char) -> Token {
+fn make_digits_token_value(shape: GlyphShape, ch: char) -> TokenValue {
     let literal = NumericLiteral {
         digits: {
             let mut s = String::with_capacity(12);
@@ -371,19 +611,11 @@ fn make_digits_token(script: Script, shape: GlyphShape, ch: char) -> Token {
         },
         has_trailing_dot: false,
     };
-    Token::Digits(script, literal)
+    TokenValue::Digits(literal)
 }
 
-fn make_symex_syllable_token(script: Script, shape: GlyphShape) -> Token {
-    Token::SymexSyllable(script, vec![shape])
-}
-
-fn tokenise_single_glyph(g: Elevated<&'static Glyph>) -> Option<Token> {
-    let script: Script = g.script();
-    let glyph: &Glyph = g.get();
-    let shape: GlyphShape = glyph.shape();
-
-    let make_symex = || Some(make_symex_syllable_token(script, shape));
+fn glyph_shape_to_token_value(shape: GlyphShape) -> Option<TokenValue> {
+    let make_symex = || Some(TokenValue::SymexSyllable(vec![shape]));
 
     #[allow(clippy::match_same_arms)] // easier to read in existing order
     match shape {
@@ -391,16 +623,16 @@ fn tokenise_single_glyph(g: Elevated<&'static Glyph>) -> Option<Token> {
         // space and tab are not handled in quite the same way.  Space is
         // allowed in symexes, but tab is not (tab terminates a symex).
         GlyphShape::Space | GlyphShape::Tab => None,
-        GlyphShape::Digit0 => Some(make_digits_token(script, shape, '0')),
-        GlyphShape::Digit1 => Some(make_digits_token(script, shape, '1')),
-        GlyphShape::Digit2 => Some(make_digits_token(script, shape, '2')),
-        GlyphShape::Digit3 => Some(make_digits_token(script, shape, '3')),
-        GlyphShape::Digit4 => Some(make_digits_token(script, shape, '4')),
-        GlyphShape::Digit5 => Some(make_digits_token(script, shape, '5')),
-        GlyphShape::Digit6 => Some(make_digits_token(script, shape, '6')),
-        GlyphShape::Digit7 => Some(make_digits_token(script, shape, '7')),
-        GlyphShape::Digit8 => Some(make_digits_token(script, shape, '8')),
-        GlyphShape::Digit9 => Some(make_digits_token(script, shape, '9')),
+        GlyphShape::Digit0 => Some(make_digits_token_value(shape, '0')),
+        GlyphShape::Digit1 => Some(make_digits_token_value(shape, '1')),
+        GlyphShape::Digit2 => Some(make_digits_token_value(shape, '2')),
+        GlyphShape::Digit3 => Some(make_digits_token_value(shape, '3')),
+        GlyphShape::Digit4 => Some(make_digits_token_value(shape, '4')),
+        GlyphShape::Digit5 => Some(make_digits_token_value(shape, '5')),
+        GlyphShape::Digit6 => Some(make_digits_token_value(shape, '6')),
+        GlyphShape::Digit7 => Some(make_digits_token_value(shape, '7')),
+        GlyphShape::Digit8 => Some(make_digits_token_value(shape, '8')),
+        GlyphShape::Digit9 => Some(make_digits_token_value(shape, '9')),
         GlyphShape::Underscore
         | GlyphShape::Circle
         | GlyphShape::A
@@ -430,27 +662,27 @@ fn tokenise_single_glyph(g: Elevated<&'static Glyph>) -> Option<Token> {
         | GlyphShape::Y
         | GlyphShape::Z
         | GlyphShape::Backspace => make_symex(),
-        GlyphShape::LeftParen => Some(Token::LeftParen(script)),
-        GlyphShape::RightParen => Some(Token::RightParen(script)),
-        GlyphShape::Add => Some(Token::Plus(script)),
-        GlyphShape::Minus => Some(Token::Minus(script)),
-        GlyphShape::Comma => Some(Token::Comma(script)),
-        GlyphShape::Dot => Some(Token::Dot(script)),
-        GlyphShape::Hand => Some(Token::Hand(script)),
+        GlyphShape::LeftParen => Some(TokenValue::LeftParen),
+        GlyphShape::RightParen => Some(TokenValue::RightParen),
+        GlyphShape::Add => Some(TokenValue::Plus),
+        GlyphShape::Minus => Some(TokenValue::Minus),
+        GlyphShape::Comma => Some(TokenValue::Comma),
+        GlyphShape::Dot => Some(TokenValue::Dot),
+        GlyphShape::Hand => Some(TokenValue::Hand),
         GlyphShape::Sigma => {
             todo!("Sigma (which is a symex terminator) does not yet have a token")
         }
-        GlyphShape::Pipe => Some(Token::Pipe(script)),
-        GlyphShape::DoublePipe => Some(Token::DoublePipe(script)),
-        GlyphShape::Solidus => Some(Token::Solidus(script)),
-        GlyphShape::Times => Some(Token::Times(script)),
-        GlyphShape::Hash => Some(Token::Hash(script)),
-        GlyphShape::Arrow => Some(Token::Arrow(script)),
-        GlyphShape::LessThan => Some(Token::LessThan(script)),
-        GlyphShape::GreaterThan => Some(Token::GreaterThan(script)),
+        GlyphShape::Pipe => Some(TokenValue::Pipe),
+        GlyphShape::DoublePipe => Some(TokenValue::DoublePipe),
+        GlyphShape::Solidus => Some(TokenValue::Solidus),
+        GlyphShape::Times => Some(TokenValue::Times),
+        GlyphShape::Hash => Some(TokenValue::Hash),
+        GlyphShape::Arrow => Some(TokenValue::Arrow),
+        GlyphShape::LessThan => Some(TokenValue::LessThan),
+        GlyphShape::GreaterThan => Some(TokenValue::GreaterThan),
         GlyphShape::Overbar | GlyphShape::Square | GlyphShape::n => make_symex(),
-        GlyphShape::SubsetOf => Some(Token::SubsetOf(script)),
-        GlyphShape::Or => Some(Token::LogicalOr(script)),
+        GlyphShape::SubsetOf => Some(TokenValue::SubsetOf),
+        GlyphShape::Or => Some(TokenValue::LogicalOr),
         GlyphShape::q
         | GlyphShape::Gamma
         | GlyphShape::t
@@ -459,102 +691,49 @@ fn tokenise_single_glyph(g: Elevated<&'static Glyph>) -> Option<Token> {
         | GlyphShape::i
         | GlyphShape::y
         | GlyphShape::z => make_symex(),
-        GlyphShape::Query => Some(Token::Query(script)),
-        GlyphShape::Union => Some(Token::Union(script)),
-        GlyphShape::Intersection => Some(Token::Intersection(script)),
+        GlyphShape::Query => Some(TokenValue::Query),
+        GlyphShape::Union => Some(TokenValue::Union),
+        GlyphShape::Intersection => Some(TokenValue::Intersection),
         GlyphShape::j | GlyphShape::k => make_symex(),
         GlyphShape::Alpha => make_symex(),
         GlyphShape::Delta => make_symex(),
         GlyphShape::p => make_symex(),
         GlyphShape::Epsilon => make_symex(),
-        GlyphShape::h => Some(match script {
-            // h cannot be part of a symex (see Users Handbook,
-            // section 6-2.3).
-            Script::Super | Script::Sub => unimplemented!(),
-            Script::Normal => Token::Hold,
-        }),
-        // Todo: Token::NotHold.
-        GlyphShape::SupersetOf => Some(Token::ProperSuperset(script)),
+        GlyphShape::h => Some(TokenValue::Hold),
+        // Todo: TokenValue::NotHold.
+        GlyphShape::SupersetOf => Some(TokenValue::ProperSuperset),
         GlyphShape::Beta => make_symex(),
-        GlyphShape::And => Some(Token::LogicalAnd(script)),
-        GlyphShape::Xor => Some(Token::LogicalXor(script)),
+        GlyphShape::And => Some(TokenValue::LogicalAnd),
+        GlyphShape::Xor => Some(TokenValue::LogicalXor),
         GlyphShape::Lambda => make_symex(),
-        GlyphShape::Tilde => Some(Token::Tilde(script)),
-        GlyphShape::LeftBrace => Some(Token::LeftBrace(script)),
-        GlyphShape::RightBrace => Some(Token::RightBrace(script)),
-        GlyphShape::IdenticalTo => Some(Token::IdenticalTo(script)),
-        GlyphShape::Equals => Some(Token::Equals(script)),
+        GlyphShape::Tilde => Some(TokenValue::Tilde),
+        GlyphShape::LeftBrace => Some(TokenValue::LeftBrace),
+        GlyphShape::RightBrace => Some(TokenValue::RightBrace),
+        GlyphShape::IdenticalTo => Some(TokenValue::IdenticalTo),
+        GlyphShape::Equals => Some(TokenValue::Equals),
         GlyphShape::Apostrophe => make_symex(),
-        GlyphShape::Asterisk => Some(Token::Asterisk(script)),
+        GlyphShape::Asterisk => Some(TokenValue::Asterisk),
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum TokenMergeResult {
-    Merged(Token, Span),
-    Failed {
-        current: Token,
-        current_span: Span,
-        incoming: Token,
-        incoming_span: Span,
-    },
-}
+fn convert_bit_position_to_symex(quarter: &str, bit: &str) -> TokenValue {
+    fn decimal_digit_to_glyph_shape(ch: char) -> GlyphShape {
+        char_to_elevated_glyph(ch)
+            .expect("input should be decimal digits")
+            .get()
+            .shape
+    }
 
-fn concat_glyph_shape_vecs(
-    mut left: Vec<GlyphShape>,
-    mut right: Vec<GlyphShape>,
-) -> Vec<GlyphShape> {
-    left.append(&mut right);
-    left
-}
-
-fn decimal_digit_to_glyph_shape(ch: char) -> GlyphShape {
-    char_to_elevated_glyph(ch)
-        .expect("input should be decimal digits")
-        .get()
-        .shape
-}
-
-fn bit_position_to_symex(script: Script, quarter: &str, bit: &str) -> Token {
     let shapes: Vec<GlyphShape> = quarter
         .chars()
         .map(decimal_digit_to_glyph_shape)
         .chain(std::iter::once(GlyphShape::Dot))
         .chain(bit.chars().map(decimal_digit_to_glyph_shape))
         .collect();
-    Token::SymexSyllable(script, shapes)
+    TokenValue::SymexSyllable(shapes)
 }
 
-fn merge_symex_tokens(
-    (current_token, current_span): (Token, Span),
-    (incoming_token, incoming_span): (Token, Span),
-) -> TokenMergeResult {
-    if let Token::SymexSyllable(current_script, current_name) = current_token.clone()
-        && let Token::SymexSyllable(incoming_script, incoming_name) = incoming_token.clone()
-        && current_script == incoming_script
-    {
-        let concatenated_name: Vec<GlyphShape> =
-            concat_glyph_shape_vecs(current_name.clone(), incoming_name.clone());
-        let merged_span = current_span.start..incoming_span.end;
-        // We do not call check_symex_name_requirements here because
-        // some of the validity requirements (e.g. not ending with a
-        // backspace) should not be checked until we have collected
-        // all the characters of the symex.
-        TokenMergeResult::Merged(
-            Token::SymexSyllable(current_script, concatenated_name),
-            merged_span,
-        )
-    } else {
-        TokenMergeResult::Failed {
-            current: current_token,
-            current_span,
-            incoming: incoming_token,
-            incoming_span,
-        }
-    }
-}
-
-fn convert_literal_to_symex(script: Script, literal: NumericLiteral) -> Token {
+fn convert_literal_to_symex_token_value(literal: NumericLiteral) -> TokenValue {
     let NumericLiteral {
         digits: _,
         mut glyphs,
@@ -563,198 +742,7 @@ fn convert_literal_to_symex(script: Script, literal: NumericLiteral) -> Token {
     if has_trailing_dot {
         glyphs.push(GlyphShape::Dot);
     }
-    Token::SymexSyllable(script, glyphs)
-}
-
-fn merge_tokens(current: (Token, Span), incoming: (Token, Span)) -> TokenMergeResult {
-    // We never merge errors with non-errors, so eliminate those
-    // cases and, when both inputs are Ok variants, unwrap.
-    let ((current, current_span), (incoming, incoming_span)) = (current, incoming);
-    if matches!(
-        (&current, &incoming),
-        (&Token::Error(_), _) | (_, &Token::Error(_))
-    ) {
-        return TokenMergeResult::Failed {
-            current,
-            current_span,
-            incoming,
-            incoming_span,
-        };
-    }
-
-    let merged_span = current_span.start..incoming_span.end;
-    match current {
-        Token::Minus(incoming_script)
-            if incoming == Token::GreaterThan(incoming_script)
-                && incoming_script == Script::Normal =>
-        {
-            TokenMergeResult::Merged(Token::Arrow(Script::Normal), merged_span)
-        }
-        Token::SymexSyllable(existing_script, existing_name) => match incoming {
-            Token::Hold if existing_script == Script::Normal => {
-                // overbar followed by h means not-hold, and we handle this case specially.
-                match existing_name.as_slice() {
-                    &[GlyphShape::Overbar] => TokenMergeResult::Merged(Token::NotHold, merged_span),
-                    _ => TokenMergeResult::Failed {
-                        current: Token::SymexSyllable(existing_script, existing_name),
-                        current_span,
-                        incoming: Token::Hold,
-                        incoming_span,
-                    },
-                }
-            }
-            Token::SymexSyllable(incoming_script, incoming_name)
-                if existing_script == incoming_script =>
-            {
-                let left: Token = Token::SymexSyllable(existing_script, existing_name);
-                let right: Token = Token::SymexSyllable(incoming_script, incoming_name);
-                merge_symex_tokens((left, current_span), (right, incoming_span))
-            }
-            Token::Digits(incoming_script, literal) if existing_script == incoming_script => {
-                merge_symex_tokens(
-                    (
-                        Token::SymexSyllable(existing_script, existing_name),
-                        current_span,
-                    ),
-                    (
-                        convert_literal_to_symex(incoming_script, literal),
-                        incoming_span,
-                    ),
-                )
-            }
-            other => TokenMergeResult::Failed {
-                current: Token::SymexSyllable(existing_script, existing_name),
-                current_span,
-                incoming: other,
-                incoming_span,
-            },
-        },
-        Token::Digits(existing_script, mut existing_literal) => {
-            if existing_literal.has_trailing_dot {
-                // The left-hand literal has a dot.  So the valid
-                // cases are where we're part-way through a symex, or
-                // a bit position specification.
-                match incoming {
-                    Token::Digits(
-                        Script::Sub,
-                        NumericLiteral {
-                            digits: incoming_digits_str,
-                            glyphs: _,
-                            has_trailing_dot: false,
-                        },
-                    ) if existing_script == Script::Sub => TokenMergeResult::Merged(
-                        Token::BitPosition(
-                            existing_script,
-                            existing_literal.digits,
-                            incoming_digits_str,
-                        ),
-                        merged_span,
-                    ),
-                    // Not valid for RHS to be Dot, as we already have one.
-                    other => TokenMergeResult::Failed {
-                        current: Token::Digits(existing_script, existing_literal),
-                        current_span,
-                        incoming: other,
-                        incoming_span,
-                    },
-                }
-            } else {
-                match incoming {
-                    Token::Digits(incoming_script, incoming_name)
-                        if existing_script == incoming_script =>
-                    {
-                        existing_literal.append_digits_of_literal(&incoming_name);
-                        TokenMergeResult::Merged(
-                            Token::Digits(existing_script, existing_literal),
-                            merged_span,
-                        )
-                    }
-                    Token::Dot(right_script)
-                        if existing_script == right_script
-                            && !existing_literal.has_trailing_dot =>
-                    {
-                        existing_literal.has_trailing_dot = true;
-                        TokenMergeResult::Merged(
-                            Token::Digits(existing_script, existing_literal),
-                            merged_span,
-                        )
-                    }
-                    incoming_token @ Token::SymexSyllable(_, _) => {
-                        let symex_conversion =
-                            convert_literal_to_symex(existing_script, existing_literal.clone());
-                        match merge_symex_tokens(
-                            (symex_conversion, current_span),
-                            (incoming_token, incoming_span),
-                        ) {
-                            TokenMergeResult::Failed {
-                                current: _,
-                                current_span,
-                                incoming,
-                                incoming_span,
-                            } => TokenMergeResult::Failed {
-                                // restore the original version of `current`.
-                                current: Token::Digits(existing_script, existing_literal),
-                                current_span,
-                                incoming,
-                                incoming_span,
-                            },
-                            success @ TokenMergeResult::Merged(..) => success,
-                        }
-                    }
-                    other => TokenMergeResult::Failed {
-                        current: Token::Digits(existing_script, existing_literal),
-                        current_span,
-                        incoming: other,
-                        incoming_span,
-                    },
-                }
-            }
-        }
-        Token::BitPosition(existing_script, existing_quarter, mut existing_bit) => match incoming {
-            Token::Digits(
-                incoming_script,
-                NumericLiteral {
-                    digits: incoming_digit,
-                    glyphs: _,
-                    has_trailing_dot: false,
-                },
-            ) if existing_script == incoming_script => {
-                existing_bit.push_str(incoming_digit.as_str());
-                TokenMergeResult::Merged(
-                    Token::BitPosition(existing_script, existing_quarter, existing_bit),
-                    merged_span,
-                )
-            }
-            Token::Dot(incoming_script) if existing_script == incoming_script => {
-                let name: Vec<GlyphShape> = existing_quarter
-                    .chars()
-                    .map(decimal_digit_to_glyph_shape)
-                    .chain(std::iter::once(GlyphShape::Dot))
-                    .chain(existing_bit.chars().map(decimal_digit_to_glyph_shape))
-                    .collect();
-                TokenMergeResult::Merged(Token::SymexSyllable(Script::Sub, name), merged_span)
-            }
-            incoming_symex @ Token::SymexSyllable(incoming_script, _)
-                if existing_script == incoming_script =>
-            {
-                let token: Token =
-                    bit_position_to_symex(existing_script, &existing_quarter, &existing_bit);
-                merge_symex_tokens((token, current_span), (incoming_symex, incoming_span))
-            }
-            other => TokenMergeResult::Failed {
-                current: Token::BitPosition(existing_script, existing_quarter, existing_bit),
-                current_span,
-                incoming: other,
-                incoming_span,
-            },
-        },
-        existing => TokenMergeResult::Failed {
-            current: existing,
-            current_span,
-            incoming,
-            incoming_span,
-        },
-    }
+    TokenValue::SymexSyllable(glyphs)
 }
 
 /// Tokenize a small part of the input, unifying the Unicode and
@@ -775,71 +763,127 @@ impl<'a> GlyphTokenizer<'a> {
 
     fn get_next_spanned_token(&mut self) -> Option<(Token, Span)> {
         loop {
-            let maybe_spanned_new_token: Option<(Token, Span)> = match self.inner.next() {
-                None => None,
-                Some(Err(Unrecognised::InvalidChar('ℏ'))) => {
-                    // ℏ is Unicode code point U+210F.  There
-                    // is no glyph matching ℏ (because on the
-                    // TX-2 this was produced with an overbar
-                    // (which does not advance the carriage)
-                    // and a regular h.  We accept it as a
-                    // special case.
-                    //
-                    // Because there is no Glyph for this, we
-                    // do not accept @...@ (e.g. @hbar@) for
-                    // this.
-                    return Some((Token::NotHold, self.inner.span()));
-                }
-                Some(Err(e)) => {
-                    let error_token = Token::Error(ErrorTokenKind::UnrecognisedGlyph(e));
-                    Some((error_token, self.inner.span()))
-                }
-                Some(Ok(g)) => {
-                    if matches!(g.get().shape(), GlyphShape::Space | GlyphShape::Tab) {
-                        match self.current.take() {
-                            Some(r) => {
-                                return Some(r);
+            let maybe_new_spanned_glyph: Option<(Elevated<&'static Glyph>, Span)> =
+                match self.inner.next() {
+                    None => None,
+                    Some(result) => {
+                        let span = self.inner.span();
+                        match result {
+                            Err(Unrecognised::InvalidChar('ℏ')) => {
+                                // ℏ is Unicode code point U+210F.  There
+                                // is no glyph matching ℏ (because on the
+                                // TX-2 this was produced with an overbar
+                                // (which does not advance the carriage)
+                                // and a regular h.  We accept it as a
+                                // special case.
+                                //
+                                // Because there is no Glyph for this, we
+                                // do not accept @...@ (e.g. @hbar@) for
+                                // this.
+                                return Some((
+                                    Token(elevate(Script::Normal, TokenValue::NotHold)),
+                                    span,
+                                ));
+                            }
+                            Err(e) => {
+                                // Since we do not recognise the next glyph, it is not something
+                                // we will be able to merge onto the end of the current token,
+                                // so we can immediately return the current token.  The error
+                                // token describing the failure to recognise the next glyph
+                                // will be saved to be returned in the next call.
+                                let next: Option<(Token, Span)> = Some((
+                                    Token(elevate(
+                                        Script::Normal,
+                                        TokenValue::Error(ErrorTokenKind::UnrecognisedGlyph(e)),
+                                    )),
+                                    span,
+                                ));
+                                let result = match self.current.take() {
+                                    None => next,
+                                    Some(existing) => {
+                                        self.current = next;
+                                        Some(existing)
+                                    }
+                                };
+                                return result;
+                            }
+                            Ok(glyph) => {
+                                let shape: GlyphShape = glyph.get().shape();
+                                if matches!(shape, GlyphShape::Space | GlyphShape::Tab) {
+                                    match self.current.take() {
+                                        Some(r) => {
+                                            return Some(r);
+                                        }
+                                        None => {
+                                            continue;
+                                        }
+                                    }
+                                }
+                                Some((glyph, span))
+                            }
+                        }
+                    }
+                };
+            if let Some((new_glyph, new_glyph_span)) = maybe_new_spanned_glyph {
+                let new_script = new_glyph.script();
+                if let Some((current_token, current_span)) = self.current.take() {
+                    let existing_script = current_token.script();
+                    let new_shape: Elevated<GlyphShape> = new_glyph.map(|glyph| glyph.shape);
+
+                    if new_script != existing_script {
+                        // The new glyph cannot be part of the
+                        // same token.  We will return the
+                        // current token, and save the new
+                        // glyph as the start of the next
+                        // token.
+                        let (new_script, new_shape) = new_shape.take();
+                        match glyph_shape_to_token_value(new_shape) {
+                            Some(tok_value) => {
+                                self.current =
+                                    Some((Token(elevate(new_script, tok_value)), new_glyph_span));
+                                return Some((current_token, current_span));
                             }
                             None => {
-                                continue;
+                                unreachable!(
+                                    "newly read glyph {new_shape:?} cannot be tokenized, but has a different script to the existing token's script, {existing_script:?}"
+                                );
                             }
                         }
                     }
-                    let tok_start = self.inner.span().start;
-                    match tokenise_single_glyph(g) {
-                        Some(token) => {
-                            let span = tok_start..self.inner.span().end;
-                            Some((token, span))
-                        }
-                        None => {
-                            unimplemented!("unable) to convert glyph '{g:?}' to a token")
-                        }
-                    }
-                }
-            };
-            if let Some((newtoken, newtoken_span)) = maybe_spanned_new_token {
-                if let Some((current, current_span)) = self.current.take() {
-                    match merge_tokens((current, current_span), (newtoken, newtoken_span)) {
-                        TokenMergeResult::Merged(merged, merged_span) => {
-                            self.current = Some((merged, merged_span));
-                        }
-                        TokenMergeResult::Failed {
-                            current,
-                            current_span,
-                            incoming: newtoken,
-                            incoming_span: newtoken_span,
-                        } => {
-                            let result = (current, current_span);
-                            self.current = Some((newtoken, newtoken_span));
+
+                    match current_token.push(new_shape) {
+                        (unchanged_current, Some(unmerged_next_token)) => {
+                            // The new glyph cannot be part of the current token,
+                            // so return the current token and consume the new
+                            // glyph as the beginning of a new token.
+                            let result = (unchanged_current, current_span);
+                            self.current = Some((unmerged_next_token, new_glyph_span));
                             return Some(result);
+                        }
+                        (changed_current, None) => {
+                            // The new glyph could be appended to the
+                            // current token, so we preserve it.
+                            let extended_span = current_span.start..new_glyph_span.end;
+                            self.current = Some((changed_current, extended_span));
                         }
                     }
                 } else {
                     // There is a new token but no existing token.
-                    self.current = Some((newtoken, newtoken_span));
+                    let (script, glyph) = new_glyph.take();
+                    match glyph_shape_to_token_value(glyph.shape) {
+                        Some(new_token_value) => {
+                            self.current =
+                                Some((Token(elevate(script, new_token_value)), new_glyph_span));
+                        }
+                        None => (
+                            // There is nothing to construct a token from, yet.
+                            // Keep reading.
+                        ),
+                    }
                 }
             } else {
-                // There is no new token.
+                // There is no next token, so the current token is
+                // complete.
                 return self.current.take();
             }
         }
@@ -921,7 +965,10 @@ impl<'a> Lexer<'a> {
                     None => None,
                 }
             }
-            Lexeme::Err(e) => Some(Token::Error(ErrorTokenKind::UnrecognisedGlyph(e))),
+            Lexeme::Err(e) => Some(Token(elevate(
+                Script::Normal,
+                TokenValue::Error(ErrorTokenKind::UnrecognisedGlyph(e)),
+            ))),
         }
     }
 }

@@ -34,8 +34,8 @@ use super::ast::{
     SpannedArithmeticExpression, SpannedSymbolOrLiteral, SymbolOrLiteral, Tag,
     TaggedProgramInstruction, UntaggedProgramInstruction,
 };
-use super::glyph::GlyphShape;
-use super::lexer::{self};
+use super::glyph::{Elevated, GlyphShape, elevate};
+use super::lexer::{self, TokenValue, tokvalue};
 use super::manuscript::{
     MacroBody, MacroDefinition, MacroParameterValue, ManuscriptLine, ManuscriptMetaCommand,
     SourceFile, manuscript_lines_to_source_file,
@@ -59,8 +59,8 @@ where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
     choice((
-        just(Tok::Plus(script_required)).to(Sign::Plus),
-        just(Tok::Minus(script_required)).to(Sign::Minus),
+        just(tokvalue(script_required, TokenValue::Plus)).to(Sign::Plus),
+        just(tokvalue(script_required, TokenValue::Minus)).to(Sign::Minus),
     ))
     .map_with(|maybe_sign, extra| (maybe_sign, extra.span()))
     .or_not()
@@ -140,7 +140,10 @@ where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
     select! {
-        Tok::BitPosition(script, quarter, bits) if script == script_required => (quarter, bits)
+        Tok(Elevated {
+            inner: TokenValue::BitPosition(quarter, bits),
+            script,
+        }) if script == script_required => (quarter, bits)
     }
     .try_map_with(move |(quarter, bit), extra| {
         // Bit designators are always in decimal.  They end up in the "j bits" of the instruction word (bits 3.6 to 3.1).
@@ -175,7 +178,10 @@ where
 {
     let plain_literal = {
         let digits = select! {
-            Tok::Digits(script, n) if script == script_required => n,
+            Tok(Elevated{
+                inner: TokenValue::Digits(n),
+                script
+            }) if script == script_required => n,
         };
 
         digits.try_map_with(move |digits_token_payload, extra| {
@@ -197,7 +203,10 @@ where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
     select! {
-        Tok::Hash(script) if script == script_required => (),
+        Tok(Elevated {
+            inner: TokenValue::Hash,
+            script,
+        }) if script == script_required => (),
     }
     .map_with(move |(), extra| SymbolOrLiteral::Here(script_required, extra.span()))
 }
@@ -358,16 +367,23 @@ where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
     select! {
-        // Solidus ("/") is used for divide.  See section 6-2.7
-        // "Word Assembly" for details.
-        Tok::Solidus(script) if script_required == script => Operator::Divide,
-        Tok::Plus(Script::Normal) => Operator::Add,
-        Tok::Times(got) if got == script_required => Operator::Multiply,
-        Tok::LogicalOr(got) if got == script_required => Operator::LogicalOr,
-        Tok::LogicalAnd(got) if got == script_required => Operator::LogicalAnd,
-        Tok::LogicalXor(got) if got == script_required => Operator::LogicalXor,
-        Tok::Minus(got) if script_required == got => Operator::Subtract,
-        Tok::Plus(got) if script_required == got => Operator::Add,
+        Tok(Elevated {
+            inner: op_tok@ (TokenValue::Solidus | TokenValue::Times | TokenValue::LogicalOr
+            | TokenValue::LogicalAnd | TokenValue::LogicalXor | TokenValue::Minus
+            | TokenValue::Plus),
+            script,
+        }) if script_required == script => match op_tok {
+            // Solidus ("/") is used for divide.  See section 6-2.7
+            // "Word Assembly" for details.
+            TokenValue::Solidus => Operator::Divide,
+            TokenValue::Times=> Operator::Multiply,
+            TokenValue::LogicalOr=> Operator::LogicalOr,
+            TokenValue::LogicalAnd=> Operator::LogicalAnd,
+            TokenValue::LogicalXor=> Operator::LogicalXor,
+            TokenValue::Minus  => Operator::Subtract,
+            TokenValue::Plus => Operator::Add,
+            _ => unreachable!(),
+        }
     }
     .labelled("arithmetic operator")
 }
@@ -377,8 +393,11 @@ fn asterisk_indirection_fragment<'srcbody, I>()
 where
     I: Input<'srcbody, Token = Tok, Span = Span> + ValueInput<'srcbody>,
 {
-    just(Tok::Asterisk(Script::Normal))
-        .map_with(|_, extra| InstructionFragment::DeferredAddressing(extra.span()))
+    just(Tok(Elevated {
+        inner: TokenValue::Asterisk,
+        script: Script::Normal,
+    }))
+    .map_with(|_, extra| InstructionFragment::DeferredAddressing(extra.span()))
 }
 
 /// The pipe construct is described in section 6-2.8 "SPECIAL SYMBOLS"
@@ -497,10 +516,15 @@ where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
     let matching_metacommand_name = select! {
-        Tok::SymexSyllable(Script::Normal, name) if metacommand_glyph_name_match(which, name.as_slice()) => (),
+        Tok(Elevated {
+            inner: TokenValue::SymexSyllable(name),
+            script: Script::Normal,
+        }) if metacommand_glyph_name_match(which, name.as_slice()) => (),
     };
 
-    just([Tok::Hand(Script::Normal), Tok::Hand(Script::Normal)])
+    let hand = Tok(elevate(Script::Normal, TokenValue::Hand));
+
+    just([hand.clone(), hand])
         .ignored()
         .then_ignore(matching_metacommand_name)
 }
@@ -663,7 +687,7 @@ where
             name,
             span: extra.span(),
         })
-        .then_ignore(just(Tok::Arrow(Script::Normal)))
+        .then_ignore(just(tokvalue(Script::Normal, TokenValue::Arrow)))
         .labelled("tag definition")
 }
 
@@ -671,7 +695,7 @@ fn commas<'a, I>() -> impl Parser<'a, I, Commas, ExtraWithoutContext<'a>> + Clon
 where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
-    just(Tok::Comma(Script::Normal))
+    just(tokvalue(Script::Normal, TokenValue::Comma))
         .repeated()
         .at_least(1)
         .at_most(3)
@@ -692,8 +716,8 @@ where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
     choice((
-        one_of(Tok::Hold).to(HoldBit::Hold),
-        just(Tok::NotHold).to(HoldBit::NotHold),
+        one_of(tokvalue(Script::Normal, TokenValue::Hold)).to(HoldBit::Hold),
+        just(tokvalue(Script::Normal, TokenValue::Hold)).to(HoldBit::NotHold),
     ))
     .or_not()
     .labelled("instruction hold bit")
@@ -703,7 +727,7 @@ fn maybe_defer<'a, I>() -> impl Parser<'a, I, Option<Span>, ExtraWithoutContext<
 where
     I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
 {
-    just(Tok::Asterisk(Script::Normal))
+    just(tokvalue(Script::Normal, TokenValue::Asterisk))
         .map_with(|_, extra| extra.span())
         .or_not()
         .labelled("deferred-address indicator")
@@ -778,8 +802,8 @@ where
                 let parenthesised_arithmetic_expression = arithmetic_expr // this is the recursive call
                     .clone()
                     .delimited_by(
-                        just(Tok::LeftParen(script_required)),
-                        just(Tok::RightParen(script_required)),
+                        just(tokvalue(script_required, TokenValue::LeftParen)),
+                        just(tokvalue(script_required, TokenValue::RightParen)),
                     )
                     .map_with(move |expr, extra| {
                         Atom::Parens(extra.span(), script_required, Box::new(expr))
@@ -789,8 +813,8 @@ where
                 let parenthesised_assembled_word = parenthesised_word_parser
                     .clone()
                     .delimited_by(
-                        just(Tok::LeftParen(Script::Normal)),
-                        just(Tok::RightParen(Script::Normal)),
+                        just(tokvalue(Script::Normal, TokenValue::LeftParen)),
+                        just(tokvalue(Script::Normal, TokenValue::RightParen)),
                     )
                     .map_with(|fragments, extra| {
                         Atom::AssembledWord(
@@ -801,7 +825,10 @@ where
                     .labelled("parenthesized assembled word");
 
                 let hold_indicator = select! {
-                    Tok::Hold if script_required == Script::Normal => ()
+                    Tok(Elevated {
+                        script,
+                        inner: TokenValue::Hold
+                    }) if script == script_required => ()
                 }
                 .map_with(|(), extra| {
                     Atom::from((extra.span(), Script::Normal, u36!(1_u64 << 35)))
@@ -907,7 +934,7 @@ where
             .then(q.or_not())
             .boxed();
         let pipe_construct = spanned_rc_word_fragment
-            .then_ignore(just(Tok::Pipe(Script::Sub)))
+            .then_ignore(just(tokvalue(Script::Sub, TokenValue::Pipe)))
             .then(tq)
             .map(make_pipe_construct)
             .labelled("pipe construct");
@@ -921,7 +948,7 @@ where
         // Handbook).  So we need to prevent symex matching accepting
         // spaces.
         let config_value = choice((
-            just(Tok::DoublePipe(Script::Normal)).ignore_then(
+            just(tokvalue(Script::Normal, TokenValue::DoublePipe)).ignore_then(
                 arith_expr.clone()(false, Script::Normal).map(|expr| ConfigValue {
                     already_superscript: false,
                     expr,
@@ -1054,8 +1081,8 @@ where
                 .map(|instruction| OneOrMore::new(RegisterContaining::from(instruction))),
         ))
         .delimited_by(
-            just(Tok::LeftBrace(Script::Normal)),
-            just(Tok::RightBrace(Script::Normal)),
+            just(tokvalue(Script::Normal, TokenValue::LeftBrace)),
+            just(tokvalue(Script::Normal, TokenValue::RightBrace)),
         )
         .map_with(|words, extra| Atom::RcRef(extra.span(), RegistersContaining::from_words(words)))
         .labelled("RC-word")
@@ -1066,7 +1093,7 @@ where
     // See section 6-2.2, "SYMEX DEFINITON - TAGS - EQUALITIES -
     // AUTOMATIC ASSIGNMENT".
     let assignment = (symex::parse_symex(SymexSyllableRule::Multiple, Script::Normal)
-        .then_ignore(just(Tok::Equals(Script::Normal)))
+        .then_ignore(just(tokvalue(Script::Normal, TokenValue::Equals)))
         .then(comma_delimited_instructions.clone().map_with(
             |val: OneOrMore<CommaDelimitedFragment>, extra| {
                 EqualityValue::from((extra.span(), UntaggedProgramInstruction::from(val)))
@@ -1132,7 +1159,7 @@ where
             I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
         {
             literal(Script::Normal)
-                .then_ignore(just(Tok::Pipe(Script::Normal)))
+                .then_ignore(just(tokvalue(Script::Normal, TokenValue::Pipe)))
                 .try_map(|lit, span| match Address::try_from(lit.value()) {
                     Ok(addr) => Ok(Origin::Literal(span, addr)),
                     Err(e) => Err(Rich::custom(span, format!("not a valid address: {e}"))),
@@ -1146,7 +1173,7 @@ where
             I: Input<'a, Token = Tok, Span = Span> + ValueInput<'a>,
         {
             named_symbol(SymexSyllableRule::Multiple, Script::Normal)
-                .then_ignore(just(Tok::Pipe(Script::Normal)))
+                .then_ignore(just(tokvalue(Script::Normal, TokenValue::Pipe)))
                 .map_with(|name, extra| Origin::Symbolic(extra.span(), name))
                 .labelled("symbolic address expression")
         }
@@ -1167,7 +1194,7 @@ where
         grammar
             .normal_arithmetic_expression_allowing_spaces
             .clone()
-            .then_ignore(just(Tok::Pipe(Script::Normal)))
+            .then_ignore(just(tokvalue(Script::Normal, TokenValue::Pipe)))
             .map_with(|expr, extra| Origin::Expression(extra.span(), expr))
     }
 
@@ -1268,7 +1295,8 @@ fn end_of_line<'a, I>() -> impl Parser<'a, I, (), ExtraWithoutContext<'a>>
 where
     I: Input<'a, Token = Tok, Span = Span>,
 {
-    let one_end_of_line = just(Tok::Newline).labelled("end-of-line").ignored();
+    let newline_token = Tok(elevate(Script::Normal, TokenValue::Newline));
+    let one_end_of_line = just(newline_token).labelled("end-of-line").ignored();
 
     one_end_of_line
         .repeated()
@@ -1382,7 +1410,13 @@ fn tokenize(input: &str, span_offset: usize) -> Vec<(Tok, SimpleSpan)> {
         })
         .map(|item: (Tok, Range<usize>)| -> (Tok, Span) {
             match item {
-                (Tok::Tab, span) => {
+                (
+                    Tok(Elevated {
+                        inner: TokenValue::Tab,
+                        ..
+                    }),
+                    span,
+                ) => {
                     // The basic problem here is that the TX-2's
                     // M4 assembler allows a space to occur in the
                     // middle of a symex.  We implement this in
@@ -1399,7 +1433,13 @@ fn tokenize(input: &str, span_offset: usize) -> Vec<(Tok, SimpleSpan)> {
                     // between two symex components.  That would
                     // make the grammar difficult to maintain (and
                     // difficult to specify without bugs).
-                    (Tok::Error(lexer::ErrorTokenKind::Tab), span.into())
+                    (
+                        Tok(elevate(
+                            Script::Normal,
+                            TokenValue::Error(lexer::ErrorTokenKind::Tab),
+                        )),
+                        span.into(),
+                    )
                 }
                 (tok, span) => {
                     // Turn the `Range<usize>` spans logos gives us into

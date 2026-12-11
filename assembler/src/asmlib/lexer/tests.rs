@@ -1,7 +1,31 @@
+use super::super::glyph::{Elevated, elevate};
 use super::*;
 
+const HOLD_NORMAL: Token = Token(Elevated {
+    inner: TokenValue::Hold,
+    script: Script::Normal,
+});
+const NOTHOLD_NORMAL: Token = Token(Elevated {
+    inner: TokenValue::NotHold,
+    script: Script::Normal,
+});
+
+fn token_bitposition(script: Script, quarter: String, bit: String) -> Token {
+    Token(elevate(script, TokenValue::BitPosition(quarter, bit)))
+}
+
+fn token_symex(script: Script, glyphs: Vec<GlyphShape>) -> Token {
+    Token(elevate(script, TokenValue::SymexSyllable(glyphs)))
+}
+
 fn is_error_token(t: &Token) -> bool {
-    matches!(t, Token::Error(_))
+    matches!(
+        t,
+        Token(Elevated {
+            inner: TokenValue::Error(_),
+            ..
+        })
+    )
 }
 
 fn fail_if_error_token(
@@ -9,7 +33,14 @@ fn fail_if_error_token(
     token: Token,
 ) -> Result<Vec<Token>, ErrorTokenKind> {
     match (accumulator, token) {
-        (Err(e), _) | (Ok(_), Token::Error(e)) => Err(e),
+        (Err(e), _)
+        | (
+            Ok(_),
+            Token(Elevated {
+                inner: TokenValue::Error(e),
+                ..
+            }),
+        ) => Err(e),
         (Ok(mut tokens), non_error) => {
             tokens.push(non_error);
             Ok(tokens)
@@ -23,7 +54,17 @@ fn scan_slices(input: &str) -> Result<Vec<(Token, &str)>, ErrorTokenKind> {
         token_and_str: (Token, &'a str),
     ) -> Result<Vec<(Token, &'a str)>, ErrorTokenKind> {
         match (accumulator, token_and_str) {
-            (Err(e), _) | (Ok(_), (Token::Error(e), _)) => Err(e),
+            (Err(e), _)
+            | (
+                Ok(_),
+                (
+                    Token(Elevated {
+                        inner: TokenValue::Error(e),
+                        ..
+                    }),
+                    _,
+                ),
+            ) => Err(e),
             (Ok(mut tokens), non_error) => {
                 tokens.push(non_error);
                 Ok(tokens)
@@ -46,13 +87,24 @@ fn scan_tokens_only(input: &str) -> Result<Vec<Token>, ErrorTokenKind> {
     Lexer::new(input).fold(Ok(Vec::new()), fail_if_error_token)
 }
 
+#[cfg(test)]
+const fn newline() -> Token {
+    Token(elevate(Script::Normal, TokenValue::Newline))
+}
+
 #[test]
 fn test_lexer_next_newline_rparen() {
     let input = "\n)";
     let mut lex = Lexer::new(input);
-    assert_eq!(lex.next(), Some(Token::Newline));
+    assert_eq!(
+        lex.next(),
+        Some(Token(elevate(Script::Normal, TokenValue::Newline)))
+    );
     assert_eq!(lex.span(), 0..1);
-    assert_eq!(lex.next(), Some(Token::RightParen(Script::Normal)));
+    assert_eq!(
+        lex.next(),
+        Some(Token(elevate(Script::Normal, TokenValue::RightParen)))
+    );
     assert_eq!(lex.span(), 1..2);
     assert_eq!(lex.next(), None);
 }
@@ -61,7 +113,10 @@ fn test_lexer_next_newline_rparen() {
 fn test_lexer_next_comment() {
     let input = "**X\n";
     let mut lex = Lexer::new(input);
-    assert_eq!(lex.next(), Some(Token::Newline));
+    assert_eq!(
+        lex.next(),
+        Some(Token(elevate(Script::Normal, TokenValue::Newline)))
+    );
     assert_eq!(lex.span(), 3..4);
     assert_eq!(&input[3..4], "\n");
 }
@@ -70,7 +125,10 @@ fn test_lexer_next_comment() {
 fn test_lexer_spanned_next_comment() {
     let input = "**X\n";
     let mut lex = Lexer::new(input).spanned();
-    assert_eq!(lex.next(), Some((Token::Newline, 3..4)));
+    assert_eq!(
+        lex.next(),
+        Some((Token(elevate(Script::Normal, TokenValue::Newline)), 3..4))
+    );
     assert_eq!(&input[3..4], "\n");
 }
 
@@ -84,8 +142,8 @@ fn test_balanced_braces() {
     assert_eq!(
         scan_slices("{}"),
         Ok(vec![
-            (Token::LeftBrace(Script::Normal), "{"),
-            (Token::RightBrace(Script::Normal), "}")
+            (Token(elevate(Script::Normal, TokenValue::LeftBrace)), "{"),
+            (Token(elevate(Script::Normal, TokenValue::RightBrace)), "}")
         ])
     );
 }
@@ -97,19 +155,31 @@ fn test_comment_without_content() {
 
 #[test]
 fn test_comment_with_only_newline() {
-    assert_eq!(scan_slices("**\n"), Ok(vec![(Token::Newline, "\n")]));
+    assert_eq!(
+        scan_slices("**\n"),
+        Ok(vec![(
+            Token(elevate(Script::Normal, TokenValue::Newline)),
+            "\n"
+        )])
+    );
 }
 
 #[test]
 fn test_comment_x() {
-    assert_eq!(scan_slices("**X\n"), Ok(vec![(Token::Newline, "\n")]));
+    assert_eq!(
+        scan_slices("**X\n"),
+        Ok(vec![(
+            Token(elevate(Script::Normal, TokenValue::Newline)),
+            "\n"
+        )])
+    );
 }
 
 #[test]
 fn test_comment_with_unmatched_rbrace() {
     assert_eq!(
         scan_slices("** THIS } {HELLO} IS A } COMMENT\n"),
-        Ok(vec![(Token::Newline, "\n")])
+        Ok(vec![(newline(), "\n")])
     );
 }
 
@@ -118,8 +188,8 @@ fn test_unmatched_rbrace() {
     assert_eq!(
         scan_slices("}\n"),
         Ok(vec![
-            (Token::RightBrace(Script::Normal), "}"),
-            (Token::Newline, "\n")
+            (Token(elevate(Script::Normal, TokenValue::RightBrace)), "}"),
+            (newline(), "\n")
         ])
     );
 }
@@ -128,7 +198,7 @@ fn test_unmatched_rbrace() {
 fn test_hand_normal() {
     assert_eq!(
         scan_tokens_only("@hand@"),
-        Ok(vec![Token::Hand(Script::Normal)])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Hand))])
     );
 }
 
@@ -136,7 +206,7 @@ fn test_hand_normal() {
 fn test_hand_superscript() {
     assert_eq!(
         scan_tokens_only("@sup_hand@"),
-        Ok(vec![Token::Hand(Script::Super)])
+        Ok(vec![Token(elevate(Script::Super, TokenValue::Hand))])
     );
 }
 
@@ -144,7 +214,7 @@ fn test_hand_superscript() {
 fn test_hand_subscript() {
     assert_eq!(
         scan_tokens_only("@sub_hand@"),
-        Ok(vec![Token::Hand(Script::Sub)])
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::Hand))])
     );
 }
 
@@ -158,8 +228,8 @@ fn test_hand_hand_normal() {
     assert_eq!(
         scan_slices(input),
         Ok(vec![
-            (Token::Hand(Normal), "@hand@"),
-            (Token::Hand(Normal), "@hand@"),
+            (Token(elevate(Normal, TokenValue::Hand)), "@hand@"),
+            (Token(elevate(Normal, TokenValue::Hand)), "@hand@"),
         ])
     );
 }
@@ -168,7 +238,7 @@ fn test_hand_hand_normal() {
 fn test_arrow_plain() {
     assert_eq!(
         scan_tokens_only("->"),
-        Ok(vec![Token::Arrow(Script::Normal)])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Arrow))])
     );
     // Since the user has @arr@, @sup_arr@, etc. we don't actually
     // require @sub_minus@@sub_greater@ to be understood as an arrow
@@ -180,17 +250,29 @@ fn test_double_arrow_plain() {
     use Script::Normal;
     assert_eq!(
         scan_tokens_only("->->"),
-        Ok(vec![Token::Arrow(Normal), Token::Arrow(Normal)])
+        Ok(vec![
+            Token(elevate(Normal, TokenValue::Arrow)),
+            Token(elevate(Normal, TokenValue::Arrow))
+        ])
     );
 }
 
 #[test]
 fn test_arrow_as_glyph() {
     use Script::*;
-    assert_eq!(scan_tokens_only("@arr@"), Ok(vec![Token::Arrow(Normal)]));
+    assert_eq!(
+        scan_tokens_only("@arr@"),
+        Ok(vec![Token(elevate(Normal, TokenValue::Arrow))])
+    );
 
-    assert_eq!(scan_tokens_only("@sup_arr@"), Ok(vec![Token::Arrow(Super)]));
-    assert_eq!(scan_tokens_only("@sub_arr@"), Ok(vec![Token::Arrow(Sub)]));
+    assert_eq!(
+        scan_tokens_only("@sup_arr@"),
+        Ok(vec![Token(elevate(Super, TokenValue::Arrow))])
+    );
+    assert_eq!(
+        scan_tokens_only("@sub_arr@"),
+        Ok(vec![Token(elevate(Sub, TokenValue::Arrow))])
+    );
 }
 
 #[test]
@@ -202,9 +284,9 @@ fn test_upper_lexer_span() {
     assert_eq!(
         scan_slices("{->}"),
         Ok(vec![
-            (Token::LeftBrace(Normal), "{"),
-            (Token::Arrow(Normal), "->"),
-            (Token::RightBrace(Normal), "}"),
+            (Token(elevate(Normal, TokenValue::LeftBrace)), "{"),
+            (Token(elevate(Normal, TokenValue::Arrow)), "->"),
+            (Token(elevate(Normal, TokenValue::RightBrace)), "}"),
         ])
     );
 }
@@ -213,223 +295,223 @@ fn test_upper_lexer_span() {
 fn test_normal_digits() {
     assert_eq!(
         scan_tokens_only(" 0"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "0".to_string(),
                 glyphs: vec![GlyphShape::Digit0],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only(" 1"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "1".to_string(),
                 glyphs: vec![GlyphShape::Digit1],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only(" 2"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "2".to_string(),
                 glyphs: vec![GlyphShape::Digit2],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only(" 3"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "3".to_string(),
                 glyphs: vec![GlyphShape::Digit3],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only(" 4"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "4".to_string(),
                 glyphs: vec![GlyphShape::Digit4],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only(" 5"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "5".to_string(),
                 glyphs: vec![GlyphShape::Digit5],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only(" 6"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "6".to_string(),
                 glyphs: vec![GlyphShape::Digit6],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only(" 7"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "7".to_string(),
                 glyphs: vec![GlyphShape::Digit7],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only(" 8"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "8".to_string(),
                 glyphs: vec![GlyphShape::Digit8],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only(" 9"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "9".to_string(),
                 glyphs: vec![GlyphShape::Digit9],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only("10"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "10".to_string(),
                 glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit0],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only("11"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "11".to_string(),
                 glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit1],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only("12"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "12".to_string(),
                 glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit2],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only("13"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "13".to_string(),
                 glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit3],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only("14"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "14".to_string(),
                 glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit4],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only("15"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "15".to_string(),
                 glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit5],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only("16"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "16".to_string(),
                 glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit6],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only("17"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "17".to_string(),
                 glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit7],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only("18"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "18".to_string(),
                 glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit8],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only("19"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "19".to_string(),
                 glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit9],
                 has_trailing_dot: false
-            }
-        )])
+            })
+        ))])
     );
 }
 
@@ -440,23 +522,23 @@ fn test_arithemetic_expression_plus() {
     assert_eq!(
         scan_tokens_only("1+2"),
         Ok(vec![
-            Token::Digits(
+            Token(elevate(
                 Script::Normal,
-                NumericLiteral {
+                TokenValue::Digits(NumericLiteral {
                     digits: "1".to_string(),
                     glyphs: vec![GlyphShape::Digit1],
                     has_trailing_dot: false
-                }
-            ),
-            Token::Plus(Script::Normal),
-            Token::Digits(
+                })
+            )),
+            Token(elevate(Script::Normal, TokenValue::Plus)),
+            Token(elevate(
                 Script::Normal,
-                NumericLiteral {
+                TokenValue::Digits(NumericLiteral {
                     digits: "2".to_string(),
                     glyphs: vec![GlyphShape::Digit2],
                     has_trailing_dot: false
-                }
-            )
+                })
+            )),
         ])
     );
 }
@@ -468,23 +550,23 @@ fn test_arithemetic_expression_minus() {
     assert_eq!(
         scan_tokens_only("2-1"),
         Ok(vec![
-            Token::Digits(
+            Token(elevate(
                 Script::Normal,
-                NumericLiteral {
+                TokenValue::Digits(NumericLiteral {
                     digits: "2".to_string(),
                     glyphs: vec![GlyphShape::Digit2],
                     has_trailing_dot: false
-                }
-            ),
-            Token::Minus(Script::Normal),
-            Token::Digits(
+                })
+            )),
+            Token(elevate(Script::Normal, TokenValue::Minus)),
+            Token(elevate(
                 Script::Normal,
-                NumericLiteral {
+                TokenValue::Digits(NumericLiteral {
                     digits: "1".to_string(),
                     glyphs: vec![GlyphShape::Digit1],
                     has_trailing_dot: false
-                }
-            )
+                })
+            ))
         ])
     );
 }
@@ -494,29 +576,29 @@ fn test_normal_digits_sign() {
     assert_eq!(
         scan_tokens_only("+1"),
         Ok(vec![
-            Token::Plus(Script::Normal),
-            Token::Digits(
+            Token(elevate(Script::Normal, TokenValue::Plus)),
+            Token(elevate(
                 Script::Normal,
-                NumericLiteral {
+                TokenValue::Digits(NumericLiteral {
                     digits: "1".to_string(),
                     glyphs: vec![GlyphShape::Digit1],
                     has_trailing_dot: false
-                }
-            )
+                })
+            ))
         ])
     );
     assert_eq!(
         scan_tokens_only("-209"),
         Ok(vec![
-            Token::Minus(Script::Normal),
-            Token::Digits(
+            Token(elevate(Script::Normal, TokenValue::Minus)),
+            Token(elevate(
                 Script::Normal,
-                NumericLiteral {
+                TokenValue::Digits(NumericLiteral {
                     digits: "209".to_string(),
                     glyphs: vec![GlyphShape::Digit2, GlyphShape::Digit0, GlyphShape::Digit9],
                     has_trailing_dot: false
-                }
-            )
+                })
+            ))
         ])
     );
 }
@@ -525,26 +607,26 @@ fn test_normal_digits_sign() {
 fn test_normal_digits_trailing_dot_ascii() {
     assert_eq!(
         scan_tokens_only(" 20@dot@"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "20".to_string(),
                 glyphs: vec![GlyphShape::Digit2, GlyphShape::Digit0],
                 has_trailing_dot: true,
-            }
-        )])
+            })
+        ))])
     );
 
     assert_eq!(
         scan_tokens_only(" 12."),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "12".to_string(),
                 glyphs: vec![GlyphShape::Digit1, GlyphShape::Digit2],
                 has_trailing_dot: true,
-            }
-        )])
+            })
+        ))])
     );
 }
 
@@ -552,25 +634,25 @@ fn test_normal_digits_trailing_dot_ascii() {
 fn test_normal_digits_trailing_centre_dot() {
     assert_eq!(
         scan_tokens_only("20·"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "20".to_string(),
                 glyphs: vec![GlyphShape::Digit2, GlyphShape::Digit0],
                 has_trailing_dot: true,
-            }
-        )])
+            })
+        ))])
     );
     assert_eq!(
         scan_tokens_only("20@dot@"),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Normal,
-            NumericLiteral {
+            TokenValue::Digits(NumericLiteral {
                 digits: "20".to_string(),
                 glyphs: vec![GlyphShape::Digit2, GlyphShape::Digit0],
                 has_trailing_dot: true,
-            }
-        )])
+            })
+        ))])
     );
 }
 
@@ -612,8 +694,15 @@ fn test_subscript_digits_trailing_dot() {
     assert_eq!(&input[0..16], input);
     assert_eq!(
         scan_tokens_only(input),
-        Ok(vec![Token::Digits(Script::Sub, number_with_dot("3"))])
+        Ok(vec![Token(elevate(
+            Script::Sub,
+            TokenValue::Digits(number_with_dot("3"))
+        ))])
     );
+}
+
+fn token_digits(script: Script, literal: NumericLiteral) -> Token {
+    Token(elevate(script, TokenValue::Digits(literal)))
 }
 
 #[test]
@@ -622,50 +711,68 @@ fn test_subscript_digits() {
     assert_eq!(&input[0..30], input);
     assert_eq!(
         scan_tokens_only(input),
-        Ok(vec![Token::Digits(
+        Ok(vec![Token(elevate(
             Script::Sub,
-            number_without_dot("0123456789")
-        )])
+            TokenValue::Digits(number_without_dot("0123456789"))
+        ))])
     );
     assert_eq!(
         scan_tokens_only("@sub_0@"),
-        Ok(vec![Token::Digits(Script::Sub, number_without_dot("0"))])
+        Ok(vec![Token(elevate(
+            Script::Sub,
+            TokenValue::Digits(number_without_dot("0"))
+        ))])
     );
     assert_eq!(
         scan_tokens_only("@sub_1@"),
-        Ok(vec![Token::Digits(Script::Sub, number_without_dot("1"))])
+        Ok(vec![Token(elevate(
+            Script::Sub,
+            TokenValue::Digits(number_without_dot("1"))
+        ))])
     );
     assert_eq!(
         scan_tokens_only("@sub_2@"),
-        Ok(vec![Token::Digits(Script::Sub, number_without_dot("2"))])
+        Ok(vec![Token(elevate(
+            Script::Sub,
+            TokenValue::Digits(number_without_dot("2"))
+        ))])
     );
     assert_eq!(
         scan_tokens_only("@sub_3@"),
-        Ok(vec![Token::Digits(Script::Sub, number_without_dot("3"))])
+        Ok(vec![Token(elevate(
+            Script::Sub,
+            TokenValue::Digits(number_without_dot("3"))
+        ))])
     );
     assert_eq!(
         scan_tokens_only("@sub_4@"),
-        Ok(vec![Token::Digits(Script::Sub, number_without_dot("4"))])
+        Ok(vec![Token(elevate(
+            Script::Sub,
+            TokenValue::Digits(number_without_dot("4"))
+        ))])
     );
     assert_eq!(
         scan_tokens_only("@sub_5@"),
-        Ok(vec![Token::Digits(Script::Sub, number_without_dot("5"))])
+        Ok(vec![Token(elevate(
+            Script::Sub,
+            TokenValue::Digits(number_without_dot("5"))
+        ))])
     );
     assert_eq!(
         scan_tokens_only("@sub_6@"),
-        Ok(vec![Token::Digits(Script::Sub, number_without_dot("6"))])
+        Ok(vec![token_digits(Script::Sub, number_without_dot("6"))])
     );
     assert_eq!(
         scan_tokens_only("@sub_7@"),
-        Ok(vec![Token::Digits(Script::Sub, number_without_dot("7"))])
+        Ok(vec![token_digits(Script::Sub, number_without_dot("7"))])
     );
     assert_eq!(
         scan_tokens_only("@sub_8@"),
-        Ok(vec![Token::Digits(Script::Sub, number_without_dot("8"))])
+        Ok(vec![token_digits(Script::Sub, number_without_dot("8"))])
     );
     assert_eq!(
         scan_tokens_only("@sub_9@"),
-        Ok(vec![Token::Digits(Script::Sub, number_without_dot("9"))])
+        Ok(vec![token_digits(Script::Sub, number_without_dot("9"))])
     );
 
     let input = "@sub_9@@sub_9@";
@@ -673,7 +780,7 @@ fn test_subscript_digits() {
     assert_eq!(&input[0..14], input);
     assert_eq!(
         scan_tokens_only(input),
-        Ok(vec![Token::Digits(Script::Sub, number_without_dot("99"))])
+        Ok(vec![token_digits(Script::Sub, number_without_dot("99"))])
     );
 }
 
@@ -682,8 +789,8 @@ fn test_subscript_numeric_literal_with_minus_sign() {
     assert_eq!(
         scan_tokens_only("₋₄"),
         Ok(vec![
-            Token::Minus(Script::Sub),
-            Token::Digits(Script::Sub, number_without_dot("4"),)
+            Token(elevate(Script::Sub, TokenValue::Minus)),
+            token_digits(Script::Sub, number_without_dot("4"),)
         ])
     );
 }
@@ -693,8 +800,8 @@ fn test_subscript_numeric_literal_with_plus_sign() {
     assert_eq!(
         scan_tokens_only("₊₄"),
         Ok(vec![
-            Token::Plus(Script::Sub),
-            Token::Digits(Script::Sub, number_without_dot("4"),)
+            Token(elevate(Script::Sub, TokenValue::Plus)),
+            token_digits(Script::Sub, number_without_dot("4"),)
         ])
     );
 }
@@ -705,55 +812,55 @@ fn test_superscript_digits() {
     assert_eq!(&input[0..27], input);
     assert_eq!(
         scan_tokens_only(input),
-        Ok(vec![Token::Digits(
+        Ok(vec![token_digits(
             Script::Super,
             number_without_dot("0123456789")
         )])
     );
     assert_eq!(
         scan_tokens_only("@sup_0@"),
-        Ok(vec![Token::Digits(Script::Super, number_without_dot("0"))])
+        Ok(vec![token_digits(Script::Super, number_without_dot("0"))])
     );
     assert_eq!(
         scan_tokens_only("@sup_1@"),
-        Ok(vec![Token::Digits(Script::Super, number_without_dot("1"))])
+        Ok(vec![token_digits(Script::Super, number_without_dot("1"))])
     );
     assert_eq!(
         scan_tokens_only("@sup_2@"),
-        Ok(vec![Token::Digits(Script::Super, number_without_dot("2"))])
+        Ok(vec![token_digits(Script::Super, number_without_dot("2"))])
     );
     assert_eq!(
         scan_tokens_only("@sup_3@"),
-        Ok(vec![Token::Digits(Script::Super, number_without_dot("3"))])
+        Ok(vec![token_digits(Script::Super, number_without_dot("3"))])
     );
     assert_eq!(
         scan_tokens_only("@sup_4@"),
-        Ok(vec![Token::Digits(Script::Super, number_without_dot("4"))])
+        Ok(vec![token_digits(Script::Super, number_without_dot("4"))])
     );
     assert_eq!(
         scan_tokens_only("@sup_5@"),
-        Ok(vec![Token::Digits(Script::Super, number_without_dot("5"))])
+        Ok(vec![token_digits(Script::Super, number_without_dot("5"))])
     );
     assert_eq!(
         scan_tokens_only("@sup_6@"),
-        Ok(vec![Token::Digits(Script::Super, number_without_dot("6"))])
+        Ok(vec![token_digits(Script::Super, number_without_dot("6"))])
     );
     assert_eq!(
         scan_tokens_only("@sup_7@"),
-        Ok(vec![Token::Digits(Script::Super, number_without_dot("7"))])
+        Ok(vec![token_digits(Script::Super, number_without_dot("7"))])
     );
     assert_eq!(
         scan_tokens_only("@sup_8@"),
-        Ok(vec![Token::Digits(Script::Super, number_without_dot("8"))])
+        Ok(vec![token_digits(Script::Super, number_without_dot("8"))])
     );
     assert_eq!(
         scan_tokens_only("@sup_9@"),
-        Ok(vec![Token::Digits(Script::Super, number_without_dot("9"))])
+        Ok(vec![token_digits(Script::Super, number_without_dot("9"))])
     );
 
     assert_eq!(
         scan_tokens_only("@sup_9@@sup_9@"),
-        Ok(vec![Token::Digits(Script::Super, number_without_dot("99"))])
+        Ok(vec![token_digits(Script::Super, number_without_dot("99"))])
     );
 }
 
@@ -762,8 +869,8 @@ fn test_superscript_sign_minus() {
     assert_eq!(
         scan_tokens_only("\u{207B}\u{2074}"),
         Ok(vec![
-            Token::Minus(Script::Super),
-            Token::Digits(Script::Super, number_without_dot("4"),)
+            Token(elevate(Script::Super, TokenValue::Minus)),
+            token_digits(Script::Super, number_without_dot("4"),)
         ])
     );
 }
@@ -773,8 +880,8 @@ fn test_superscript_sign_plus() {
     assert_eq!(
         scan_tokens_only("\u{207A}\u{2074}"),
         Ok(vec![
-            Token::Plus(Script::Super),
-            Token::Digits(Script::Super, number_without_dot("4"),)
+            Token(elevate(Script::Super, TokenValue::Plus)),
+            token_digits(Script::Super, number_without_dot("4"),)
         ])
     );
 }
@@ -790,7 +897,7 @@ fn symex_syllable_token(script: Script, name: &str) -> Token {
                 .shape
         })
         .collect();
-    Token::SymexSyllable(script, shapes)
+    Token(elevate(script, TokenValue::SymexSyllable(shapes)))
 }
 
 #[cfg(test)]
@@ -801,11 +908,6 @@ fn normal_symex_syllable_token(name: &str) -> Token {
 #[cfg(test)]
 fn super_symex_syllable_token(name: &str) -> Token {
     symex_syllable_token(Script::Super, name)
-}
-
-#[cfg(test)]
-fn sub_symex_syllable_token(name: &str) -> Token {
-    symex_syllable_token(Script::Sub, name)
 }
 
 #[test]
@@ -876,15 +978,15 @@ fn test_symex_one_syllable_greek() {
 fn test_comma() {
     assert_eq!(
         scan_tokens_only(","),
-        Ok(vec![Token::Comma(Script::Normal)])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Comma))])
     );
     assert_eq!(
         scan_tokens_only("@sup_comma@"),
-        Ok(vec![Token::Comma(Script::Super)])
+        Ok(vec![Token(elevate(Script::Super, TokenValue::Comma))])
     );
     assert_eq!(
         scan_tokens_only("@sub_comma@"),
-        Ok(vec![Token::Comma(Script::Sub)])
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::Comma))])
     );
 }
 
@@ -897,9 +999,9 @@ fn test_equals() {
         Ok(vec![
             normal_symex_syllable_token("FOO"),
             normal_symex_syllable_token("BAR"),
-            Token::Equals(Script::Normal),
-            Token::Digits(Script::Normal, number_without_dot("1")),
-            Token::Newline,
+            Token(elevate(Script::Normal, TokenValue::Equals)),
+            token_digits(Script::Normal, number_without_dot("1")),
+            newline(),
         ])
     );
 }
@@ -910,21 +1012,21 @@ fn test_pipe() {
         scan_tokens_only("    START|"),
         Ok(vec![
             normal_symex_syllable_token("START"),
-            Token::Pipe(Script::Normal),
+            Token(elevate(Script::Normal, TokenValue::Pipe)),
         ])
     );
 }
 
 #[test]
 fn test_hold() {
-    assert_eq!(scan_tokens_only("h"), Ok(vec![Token::Hold,]));
-    assert_eq!(scan_tokens_only(":"), Ok(vec![Token::Hold,]));
+    assert_eq!(scan_tokens_only("h"), Ok(vec![HOLD_NORMAL,]));
+    assert_eq!(scan_tokens_only(":"), Ok(vec![HOLD_NORMAL,]));
 }
 
 #[test]
 fn test_nothold() {
-    assert_eq!(scan_tokens_only("\u{0305}h"), Ok(vec![Token::NotHold,]));
-    assert_eq!(scan_tokens_only("ℏ"), Ok(vec![Token::NotHold,]));
+    assert_eq!(scan_tokens_only("\u{0305}h"), Ok(vec![NOTHOLD_NORMAL,]));
+    assert_eq!(scan_tokens_only("ℏ"), Ok(vec![NOTHOLD_NORMAL,]));
 }
 
 #[test]
@@ -933,7 +1035,7 @@ fn test_hold_does_not_combine_with_symex() {
         scan_tokens_only("whx"),
         Ok(vec![
             normal_symex_syllable_token("w"),
-            Token::Hold, // the h
+            HOLD_NORMAL, // the h
             normal_symex_syllable_token("x"),
         ])
     );
@@ -943,19 +1045,19 @@ fn test_hold_does_not_combine_with_symex() {
 fn test_left_paren() {
     assert_eq!(
         scan_tokens_only("("),
-        Ok(vec![Token::LeftParen(Script::Normal),])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::LeftParen)),])
     );
     assert_eq!(
         scan_tokens_only("@lparen@"),
-        Ok(vec![Token::LeftParen(Script::Normal),])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::LeftParen)),])
     );
     assert_eq!(
         scan_tokens_only("@sub_lparen@"),
-        Ok(vec![Token::LeftParen(Script::Sub),])
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::LeftParen)),])
     );
     assert_eq!(
         scan_tokens_only("@sup_lparen@"),
-        Ok(vec![Token::LeftParen(Script::Super),])
+        Ok(vec![Token(elevate(Script::Super, TokenValue::LeftParen)),])
     );
 }
 
@@ -964,28 +1066,28 @@ fn test_right_paren() {
     let input = ")";
     assert_eq!(
         scan_tokens_only(input),
-        Ok(vec![Token::RightParen(Script::Normal)]),
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::RightParen))]),
         "failed to correctly parse '{input}'",
     );
 
     let input = "@rparen@";
     assert_eq!(
         scan_tokens_only(input),
-        Ok(vec![Token::RightParen(Script::Normal),]),
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::RightParen)),]),
         "failed to correctly parse '{input}'",
     );
 
     let input = "@sub_rparen@";
     assert_eq!(
         scan_tokens_only(input),
-        Ok(vec![Token::RightParen(Script::Sub),]),
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::RightParen)),]),
         "failed to correctly parse '{input}'",
     );
 
     let input = "@sup_rparen@";
     assert_eq!(
         scan_tokens_only(input),
-        Ok(vec![Token::RightParen(Script::Super),]),
+        Ok(vec![Token(elevate(Script::Super, TokenValue::RightParen)),]),
         "failed to correctly parse '{input}'",
     );
 }
@@ -995,59 +1097,65 @@ fn test_proper_superset() {
     use Script::*;
     assert_eq!(
         scan_tokens_only("⊃"),
-        Ok(vec![Token::ProperSuperset(Normal),])
+        Ok(vec![Token(elevate(Normal, TokenValue::ProperSuperset)),])
     );
     // @sup@ is an important corner case, since it is distinct from
     // (say) @sup_sup@
     assert_eq!(
         scan_tokens_only("@sup@"),
-        Ok(vec![Token::ProperSuperset(Normal),])
+        Ok(vec![Token(elevate(Normal, TokenValue::ProperSuperset)),])
     );
     assert_eq!(
         scan_tokens_only("@sup_sup@"),
-        Ok(vec![Token::ProperSuperset(Super),])
+        Ok(vec![Token(elevate(Super, TokenValue::ProperSuperset)),])
     );
     assert_eq!(
         scan_tokens_only("@sub_sup@"),
-        Ok(vec![Token::ProperSuperset(Sub),])
+        Ok(vec![Token(elevate(Sub, TokenValue::ProperSuperset)),])
     );
 }
 
 #[test]
 fn test_subset_of() {
     use Script::*;
-    assert_eq!(scan_tokens_only("⊂"), Ok(vec![Token::SubsetOf(Normal),]));
+    assert_eq!(
+        scan_tokens_only("⊂"),
+        Ok(vec![Token(elevate(Normal, TokenValue::SubsetOf)),])
+    );
     // @sup@ is an important corner case, since it is distinct from
     // (say) @sup_sup@
     assert_eq!(
         scan_tokens_only("@subsetof@"),
-        Ok(vec![Token::SubsetOf(Normal),])
+        Ok(vec![Token(elevate(Normal, TokenValue::SubsetOf)),])
     );
     assert_eq!(
         scan_tokens_only("@sup_subsetof@"),
-        Ok(vec![Token::SubsetOf(Super),])
+        Ok(vec![Token(elevate(Super, TokenValue::SubsetOf)),])
     );
     assert_eq!(
         scan_tokens_only("@sub_subsetof@"),
-        Ok(vec![Token::SubsetOf(Sub),])
+        Ok(vec![Token(elevate(Sub, TokenValue::SubsetOf)),])
     );
 }
 
 #[test]
 fn test_identical_to() {
     use Script::*;
-    assert_eq!(scan_tokens_only("≡"), Ok(vec![Token::IdenticalTo(Normal),]));
+    assert_eq!(
+        scan_tokens_only("≡"),
+        Ok(vec![Token(elevate(Normal, TokenValue::IdenticalTo)),])
+    );
     assert_eq!(
         scan_tokens_only("@hamb@"),
-        Ok(vec![Token::IdenticalTo(Normal),])
+        Ok(vec![Token(elevate(Normal, TokenValue::IdenticalTo)),])
     );
     assert_eq!(
         scan_tokens_only("@sup_hamb@"),
-        Ok(vec![Token::IdenticalTo(Super),])
+        Ok(vec![Token(elevate(Super, TokenValue::IdenticalTo)),])
     );
     assert_eq!(
         scan_tokens_only("@sub_hamb@"),
-        Ok(vec![Token::IdenticalTo(Sub),])
+        Ok(vec![Token(elevate(Sub, TokenValue::IdenticalTo)),])
     );
 }
 
@@ -1055,101 +1163,119 @@ fn test_identical_to() {
 fn test_tilde() {
     assert_eq!(
         scan_tokens_only("~"),
-        Ok(vec![Token::Tilde(Script::Normal),])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Tilde)),])
     );
     assert_eq!(
         scan_tokens_only("@tilde@"),
-        Ok(vec![Token::Tilde(Script::Normal),])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Tilde)),])
     );
     assert_eq!(
         scan_tokens_only("@sup_tilde@"),
-        Ok(vec![Token::Tilde(Script::Super),])
+        Ok(vec![Token(elevate(Script::Super, TokenValue::Tilde)),])
     );
     assert_eq!(
         scan_tokens_only("@sub_tilde@"),
-        Ok(vec![Token::Tilde(Script::Sub),])
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::Tilde)),])
     );
 }
 
 #[test]
 fn test_less_than() {
     use Script::*;
-    assert_eq!(scan_tokens_only("<"), Ok(vec![Token::LessThan(Normal),]));
+    assert_eq!(
+        scan_tokens_only("<"),
+        Ok(vec![Token(elevate(Normal, TokenValue::LessThan)),])
+    );
     assert_eq!(
         scan_tokens_only("@lessthan@"),
-        Ok(vec![Token::LessThan(Normal),])
+        Ok(vec![Token(elevate(Normal, TokenValue::LessThan)),])
     );
     assert_eq!(
         scan_tokens_only("@sub_lessthan@"),
-        Ok(vec![Token::LessThan(Sub),])
+        Ok(vec![Token(elevate(Sub, TokenValue::LessThan)),])
     );
     assert_eq!(
         scan_tokens_only("@sup_lessthan@"),
-        Ok(vec![Token::LessThan(Super),])
+        Ok(vec![Token(elevate(Super, TokenValue::LessThan)),])
     );
 }
 
 #[test]
 fn test_greater_than() {
     use Script::*;
-    assert_eq!(scan_tokens_only(">"), Ok(vec![Token::GreaterThan(Normal),]));
+    assert_eq!(
+        scan_tokens_only(">"),
+        Ok(vec![Token(elevate(Normal, TokenValue::GreaterThan)),])
+    );
     assert_eq!(
         scan_tokens_only("@greaterthan@"),
-        Ok(vec![Token::GreaterThan(Normal),])
+        Ok(vec![Token(elevate(Normal, TokenValue::GreaterThan)),])
     );
     assert_eq!(
         scan_tokens_only("@sub_greaterthan@"),
-        Ok(vec![Token::GreaterThan(Sub),])
+        Ok(vec![Token(elevate(Sub, TokenValue::GreaterThan)),])
     );
     assert_eq!(
         scan_tokens_only("@sup_greaterthan@"),
-        Ok(vec![Token::GreaterThan(Super),])
+        Ok(vec![Token(elevate(Super, TokenValue::GreaterThan)),])
     );
 }
 
 #[test]
 fn test_intersection() {
     use Script::*;
-    assert_eq!(scan_tokens_only("∩"), Ok(vec![Token::Intersection(Normal)]));
+    assert_eq!(
+        scan_tokens_only("∩"),
+        Ok(vec![Token(elevate(Normal, TokenValue::Intersection))])
+    );
     assert_eq!(
         scan_tokens_only("@sup_intersection@"),
-        Ok(vec![Token::Intersection(Super)])
+        Ok(vec![Token(elevate(Super, TokenValue::Intersection))])
     );
     assert_eq!(
         scan_tokens_only("@intersection@"),
-        Ok(vec![Token::Intersection(Normal)])
+        Ok(vec![Token(elevate(Normal, TokenValue::Intersection))])
     );
     assert_eq!(
         scan_tokens_only("@sub_intersection@"),
-        Ok(vec![Token::Intersection(Sub)])
+        Ok(vec![Token(elevate(Sub, TokenValue::Intersection))])
     );
 }
 
 #[test]
 fn test_union() {
     use Script::*;
-    assert_eq!(scan_tokens_only("∪"), Ok(vec![Token::Union(Normal)]));
+    assert_eq!(
+        scan_tokens_only("∪"),
+        Ok(vec![Token(elevate(Normal, TokenValue::Union))])
+    );
     assert_eq!(
         scan_tokens_only("@sup_union@"),
-        Ok(vec![Token::Union(Super)])
+        Ok(vec![Token(elevate(Super, TokenValue::Union))])
     );
-    assert_eq!(scan_tokens_only("@union@"), Ok(vec![Token::Union(Normal)]));
-    assert_eq!(scan_tokens_only("@sub_union@"), Ok(vec![Token::Union(Sub)]));
+    assert_eq!(
+        scan_tokens_only("@union@"),
+        Ok(vec![Token(elevate(Normal, TokenValue::Union))])
+    );
+    assert_eq!(
+        scan_tokens_only("@sub_union@"),
+        Ok(vec![Token(elevate(Sub, TokenValue::Union))])
+    );
 }
 
 #[test]
 fn test_query() {
     assert_eq!(
         scan_tokens_only("?"),
-        Ok(vec![Token::Query(Script::Normal)])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Query))])
     );
     assert_eq!(
         scan_tokens_only("@sub_?@"), // not @sub_query@
-        Ok(vec![Token::Query(Script::Sub)])
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::Query))])
     );
     assert_eq!(
         scan_tokens_only("@sup_?@"), // not @sup_query@
-        Ok(vec![Token::Query(Script::Super)])
+        Ok(vec![Token(elevate(Script::Super, TokenValue::Query))])
     );
 }
 
@@ -1157,19 +1283,19 @@ fn test_query() {
 fn test_solidus() {
     assert_eq!(
         scan_tokens_only("/"),
-        Ok(vec![Token::Solidus(Script::Normal)])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Solidus))])
     );
     assert_eq!(
         scan_tokens_only("@solidus@"),
-        Ok(vec![Token::Solidus(Script::Normal)])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Solidus))])
     );
     assert_eq!(
         scan_tokens_only("@sup_solidus@"),
-        Ok(vec![Token::Solidus(Script::Super)])
+        Ok(vec![Token(elevate(Script::Super, TokenValue::Solidus))])
     );
     assert_eq!(
         scan_tokens_only("@sub_solidus@"),
-        Ok(vec![Token::Solidus(Script::Sub)])
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::Solidus))])
     );
 }
 
@@ -1177,19 +1303,19 @@ fn test_solidus() {
 fn test_times() {
     assert_eq!(
         scan_tokens_only("×"),
-        Ok(vec![Token::Times(Script::Normal),])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Times)),])
     );
     assert_eq!(
         scan_tokens_only("@times@"),
-        Ok(vec![Token::Times(Script::Normal),])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Times)),])
     );
     assert_eq!(
         scan_tokens_only("@sup_times@"),
-        Ok(vec![Token::Times(Script::Super),])
+        Ok(vec![Token(elevate(Script::Super, TokenValue::Times)),])
     );
     assert_eq!(
         scan_tokens_only("@sub_times@"),
-        Ok(vec![Token::Times(Script::Sub),])
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::Times)),])
     );
 }
 
@@ -1197,7 +1323,7 @@ fn test_times() {
 fn test_logical_or() {
     assert_eq!(
         scan_tokens_only("∨"),
-        Ok(vec![Token::LogicalOr(Script::Normal),])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::LogicalOr)),])
     );
 }
 
@@ -1205,7 +1331,7 @@ fn test_logical_or() {
 fn test_logical_and() {
     assert_eq!(
         scan_tokens_only("∧"),
-        Ok(vec![Token::LogicalAnd(Script::Normal),])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::LogicalAnd)),])
     );
 }
 
@@ -1213,11 +1339,11 @@ fn test_logical_and() {
 fn test_logical_xor() {
     assert_eq!(
         scan_tokens_only("@xor@"),
-        Ok(vec![Token::LogicalXor(Script::Normal),])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::LogicalXor)),])
     );
     assert_eq!(
         scan_tokens_only("⊻"),
-        Ok(vec![Token::LogicalXor(Script::Normal),])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::LogicalXor)),])
     );
 }
 
@@ -1225,7 +1351,7 @@ fn test_logical_xor() {
 fn test_plus() {
     assert_eq!(
         scan_tokens_only("+"),
-        Ok(vec![Token::Plus(Script::Normal),])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Plus)),])
     );
 }
 
@@ -1233,7 +1359,7 @@ fn test_plus() {
 fn test_subscript_plus_unicode() {
     assert_eq!(
         scan_tokens_only("\u{208A}"),
-        Ok(vec![Token::Plus(Script::Sub),])
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::Plus)),])
     );
 }
 
@@ -1241,7 +1367,7 @@ fn test_subscript_plus_unicode() {
 fn test_subscript_plus_named_glyph() {
     assert_eq!(
         scan_tokens_only("@sub_add@"), // @sub_plus@ is not a valid glyph name
-        Ok(vec![Token::Plus(Script::Sub),])
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::Plus)),])
     );
 }
 
@@ -1249,7 +1375,7 @@ fn test_subscript_plus_named_glyph() {
 fn test_superscript_plus_unicode() {
     assert_eq!(
         scan_tokens_only("\u{207A}"),
-        Ok(vec![Token::Plus(Script::Super),])
+        Ok(vec![Token(elevate(Script::Super, TokenValue::Plus)),])
     );
 }
 
@@ -1257,7 +1383,7 @@ fn test_superscript_plus_unicode() {
 fn test_normal_minus() {
     assert_eq!(
         scan_tokens_only("-"),
-        Ok(vec![Token::Minus(Script::Normal),])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Minus)),])
     );
 }
 
@@ -1265,7 +1391,7 @@ fn test_normal_minus() {
 fn test_subscript_minus() {
     assert_eq!(
         scan_tokens_only("@sub_minus@"),
-        Ok(vec![Token::Minus(Script::Sub),])
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::Minus)),])
     );
 }
 
@@ -1273,7 +1399,7 @@ fn test_subscript_minus() {
 fn test_subscript_named_glyph() {
     assert_eq!(
         scan_tokens_only("\u{208B}"),
-        Ok(vec![Token::Minus(Script::Sub),])
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::Minus)),])
     );
 }
 
@@ -1281,7 +1407,7 @@ fn test_subscript_named_glyph() {
 fn test_superscript_minus_named_glyph() {
     assert_eq!(
         scan_tokens_only("@sup_minus@"),
-        Ok(vec![Token::Minus(Script::Super),])
+        Ok(vec![Token(elevate(Script::Super, TokenValue::Minus)),])
     );
 }
 
@@ -1289,7 +1415,7 @@ fn test_superscript_minus_named_glyph() {
 fn test_superscript_minus_unicode() {
     assert_eq!(
         scan_tokens_only("\u{207B}"),
-        Ok(vec![Token::Minus(Script::Super),])
+        Ok(vec![Token(elevate(Script::Super, TokenValue::Minus)),])
     );
 }
 
@@ -1298,7 +1424,10 @@ fn test_annotations_are_ignored() {
     use Script::Normal;
     assert_eq!(
         scan_tokens_only("->[THIS IS AN ANNOTATION]->"),
-        Ok(vec![Token::Arrow(Normal), Token::Arrow(Normal),])
+        Ok(vec![
+            Token(elevate(Normal, TokenValue::Arrow)),
+            Token(elevate(Normal, TokenValue::Arrow)),
+        ])
     );
 }
 
@@ -1392,7 +1521,10 @@ fn test_superscript_symex_short() {
     ] {
         assert_eq!(
             scan_tokens_only(input),
-            Ok(vec![Token::SymexSyllable(Script::Super, expected)]),
+            Ok(vec![Token(elevate(
+                Script::Super,
+                TokenValue::SymexSyllable(expected)
+            ))]),
             "lexical analysis is incorrect for input '{input}'",
         );
     }
@@ -1404,16 +1536,17 @@ fn test_xdot() {
     assert_eq!(
         scan_tokens_only(input),
         Ok(vec![
-            // Dot can actually be part of a symex, so in principle,
-            // these should not be separate tokens.
+            // Dot can actually be part of a symex, so we should get a
+            // single token.
             //
-            // However, we handle dot specially (i.e. in the parser)
-            // because it can also be a macro terminator.
+            // The Users Handbook, section 6-2.3, "RULES FOR SYMEX
+            // FORMATION" and section 6-4.5, "Macro Terminators",
+            // includes a blob which could be either a comma or a dot.
             //
-            // See Users Handbook, section 6-2.3, "RULES FOR SYMEX
-            // FORMATION".
-            super_symex_syllable_token("X"),
-            Token::Dot(Script::Super)
+            // Sketchpad seems to use comma (in the NCONGENSP macro
+            // for example), so we conclude that dot is not a macro
+            // terminator and so the dot should be part of the symex.
+            super_symex_syllable_token("X."),
         ]),
         "lexical analysis is incorrect for input '{input}'",
     );
@@ -1429,13 +1562,19 @@ fn test_foo3() {
     assert_eq!(lex.span(), 0..3);
 
     dbg!(&input[3..4]);
-    assert_eq!(lex.next(), Some(Token::Equals(Script::Normal)));
+    assert_eq!(
+        lex.next(),
+        Some(Token(elevate(Script::Normal, TokenValue::Equals)))
+    );
     assert_eq!(lex.span(), 3..4);
 
     dbg!(&input[4..7]);
     assert_eq!(
         lex.next(),
-        Some(Token::Digits(Script::Sub, number_without_dot("3"),))
+        Some(Token(elevate(
+            Script::Sub,
+            TokenValue::Digits(number_without_dot("3"))
+        ),))
     );
     // The key point about the next assertion is that slice indices
     // and spans are both byte positins, not character indexes.
@@ -1450,7 +1589,7 @@ fn test_xhash() {
         scan_tokens_only(input),
         Ok(vec![
             super_symex_syllable_token("X"),
-            Token::Hash(Script::Super)
+            Token(elevate(Script::Super, TokenValue::Hash))
         ]),
         "lexical analysis is incorrect for input '{input}'",
     );
@@ -1461,13 +1600,13 @@ fn test_sup_dot() {
     let input = "@sup_dot@";
     assert_eq!(
         scan_tokens_only(input),
-        Ok(vec![Token::Dot(Script::Super)]),
+        Ok(vec![Token(elevate(Script::Super, TokenValue::Dot))]),
         "lexical analysis is incorrect for input '{input}'",
     );
 
     assert_eq!(
         scan_tokens_only("@sup_dot@"),
-        Ok(vec![Token::Dot(Script::Super),])
+        Ok(vec![Token(elevate(Script::Super, TokenValue::Dot)),])
     );
 }
 
@@ -1476,22 +1615,28 @@ fn test_sub_dot() {
     let input = "@sub_dot@";
     assert_eq!(
         scan_tokens_only(input),
-        Ok(vec![Token::Dot(Script::Sub)]),
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::Dot))]),
         "lexical analysis is incorrect for input '{input}'",
     );
     assert_eq!(
         scan_tokens_only("@sub_dot@"),
-        Ok(vec![Token::Dot(Script::Sub),])
+        Ok(vec![Token(elevate(Script::Sub, TokenValue::Dot)),])
     );
 }
 
 #[test]
 fn test_normal_dot_1() {
-    assert_eq!(scan_tokens_only("."), Ok(vec![Token::Dot(Script::Normal),]));
-    assert_eq!(scan_tokens_only("·"), Ok(vec![Token::Dot(Script::Normal)]));
+    assert_eq!(
+        scan_tokens_only("."),
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Dot)),])
+    );
+    assert_eq!(
+        scan_tokens_only("·"),
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Dot))])
+    );
     assert_eq!(
         scan_tokens_only("@dot@"),
-        Ok(vec![Token::Dot(Script::Normal)])
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Dot))])
     );
 }
 
@@ -1500,7 +1645,7 @@ fn test_normal_dot_2() {
     let input = "@dot@";
     assert_eq!(
         scan_tokens_only(input),
-        Ok(vec![Token::Dot(Script::Normal)]),
+        Ok(vec![Token(elevate(Script::Normal, TokenValue::Dot))]),
         "lexical analysis is incorrect for input '{input}'",
     );
 }
@@ -1509,171 +1654,173 @@ fn test_normal_dot_2() {
 fn test_superscript_symex_long() {
     // We don't include a @sup_dot@ here because that is handled in
     // the parser (we return it as a separate token).
+    let input = concat!(
+        "ᴬᴮᴰᴱᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿᵀᵁⱽᵂ⁰¹²³⁴⁵⁶⁷⁸⁹",
+        "@sup_alpha@",
+        "@sup_beta@",
+        "@sup_gamma@",
+        "@sup_delta@",
+        "@sup_eps@",
+        "@sup_lambda@",
+        "ꟲꟳꟴ",
+        "@sup_A@",
+        "@sup_B@",
+        "@sup_C@",
+        "@sup_D@",
+        "@sup_E@",
+        "@sup_F@",
+        "@sup_G@",
+        "@sup_H@",
+        "@sup_I@",
+        "@sup_J@",
+        "@sup_K@",
+        "@sup_L@",
+        "@sup_M@",
+        "@sup_N@",
+        "@sup_O@",
+        "@sup_P@",
+        "@sup_Q@",
+        "@sup_R@",
+        "@sup_S@",
+        "@sup_T@",
+        "@sup_U@",
+        "@sup_V@",
+        "@sup_W@",
+        "@sup_X@",
+        "@sup_Y@",
+        "@sup_Z@",
+        "@sup_0@",
+        "@sup_1@",
+        "@sup_2@",
+        "@sup_3@",
+        "@sup_4@",
+        "@sup_5@",
+        "@sup_6@",
+        "@sup_7@",
+        "@sup_8@",
+        "@sup_9@",
+        "@sup_i@",
+        "@sup_j@",
+        "@sup_k@",
+        "@sup_n@",
+        "@sup_p@",
+        "@sup_q@",
+        "@sup_t@",
+        "@sup_w@",
+        "@sup_x@",
+        "@sup_y@",
+        "@sup_z@",
+        "ⁱʲᵏⁿᵖᵗʷˣʸᶻ",
+        "@sup_apostrophe@",
+        // Missing: underbar, overbar, square, circle (watch out
+        // for the fact that some of those are part of a compound
+        // character).  Space is not missing (this is a syllable,
+        // not the whole symex).
+    );
+    let expected_glyphs: Vec<GlyphShape> = vec![
+        GlyphShape::A,
+        GlyphShape::B,
+        GlyphShape::D,
+        GlyphShape::E,
+        GlyphShape::G,
+        GlyphShape::H,
+        GlyphShape::I,
+        GlyphShape::J,
+        GlyphShape::K,
+        GlyphShape::L,
+        GlyphShape::M,
+        GlyphShape::N,
+        GlyphShape::O,
+        GlyphShape::P,
+        GlyphShape::R,
+        GlyphShape::T,
+        GlyphShape::U,
+        GlyphShape::V,
+        GlyphShape::W,
+        GlyphShape::Digit0,
+        GlyphShape::Digit1,
+        GlyphShape::Digit2,
+        GlyphShape::Digit3,
+        GlyphShape::Digit4,
+        GlyphShape::Digit5,
+        GlyphShape::Digit6,
+        GlyphShape::Digit7,
+        GlyphShape::Digit8,
+        GlyphShape::Digit9,
+        GlyphShape::Alpha,
+        GlyphShape::Beta,
+        GlyphShape::Gamma,
+        GlyphShape::Delta,
+        GlyphShape::Epsilon,
+        GlyphShape::Lambda,
+        GlyphShape::C,
+        GlyphShape::F,
+        GlyphShape::Q,
+        GlyphShape::A,
+        GlyphShape::B,
+        GlyphShape::C,
+        GlyphShape::D,
+        GlyphShape::E,
+        GlyphShape::F,
+        GlyphShape::G,
+        GlyphShape::H,
+        GlyphShape::I,
+        GlyphShape::J,
+        GlyphShape::K,
+        GlyphShape::L,
+        GlyphShape::M,
+        GlyphShape::N,
+        GlyphShape::O,
+        GlyphShape::P,
+        GlyphShape::Q,
+        GlyphShape::R,
+        GlyphShape::S,
+        GlyphShape::T,
+        GlyphShape::U,
+        GlyphShape::V,
+        GlyphShape::W,
+        GlyphShape::X,
+        GlyphShape::Y,
+        GlyphShape::Z,
+        GlyphShape::Digit0,
+        GlyphShape::Digit1,
+        GlyphShape::Digit2,
+        GlyphShape::Digit3,
+        GlyphShape::Digit4,
+        GlyphShape::Digit5,
+        GlyphShape::Digit6,
+        GlyphShape::Digit7,
+        GlyphShape::Digit8,
+        GlyphShape::Digit9,
+        GlyphShape::i,
+        GlyphShape::j,
+        GlyphShape::k,
+        GlyphShape::n,
+        GlyphShape::p,
+        GlyphShape::q,
+        GlyphShape::t,
+        GlyphShape::w,
+        GlyphShape::x,
+        GlyphShape::y,
+        GlyphShape::z,
+        GlyphShape::i,
+        GlyphShape::j,
+        GlyphShape::k,
+        GlyphShape::n,
+        GlyphShape::p,
+        GlyphShape::t,
+        GlyphShape::w,
+        GlyphShape::x,
+        GlyphShape::y,
+        GlyphShape::z,
+        GlyphShape::Apostrophe,
+    ];
     assert_eq!(
-        scan_tokens_only(concat!(
-            "ᴬᴮᴰᴱᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿᵀᵁⱽᵂ⁰¹²³⁴⁵⁶⁷⁸⁹",
-            "@sup_alpha@",
-            "@sup_beta@",
-            "@sup_gamma@",
-            "@sup_delta@",
-            "@sup_eps@",
-            "@sup_lambda@",
-            "ꟲꟳꟴ",
-            "@sup_A@",
-            "@sup_B@",
-            "@sup_C@",
-            "@sup_D@",
-            "@sup_E@",
-            "@sup_F@",
-            "@sup_G@",
-            "@sup_H@",
-            "@sup_I@",
-            "@sup_J@",
-            "@sup_K@",
-            "@sup_L@",
-            "@sup_M@",
-            "@sup_N@",
-            "@sup_O@",
-            "@sup_P@",
-            "@sup_Q@",
-            "@sup_R@",
-            "@sup_S@",
-            "@sup_T@",
-            "@sup_U@",
-            "@sup_V@",
-            "@sup_W@",
-            "@sup_X@",
-            "@sup_Y@",
-            "@sup_Z@",
-            "@sup_0@",
-            "@sup_1@",
-            "@sup_2@",
-            "@sup_3@",
-            "@sup_4@",
-            "@sup_5@",
-            "@sup_6@",
-            "@sup_7@",
-            "@sup_8@",
-            "@sup_9@",
-            "@sup_i@",
-            "@sup_j@",
-            "@sup_k@",
-            "@sup_n@",
-            "@sup_p@",
-            "@sup_q@",
-            "@sup_t@",
-            "@sup_w@",
-            "@sup_x@",
-            "@sup_y@",
-            "@sup_z@",
-            "ⁱʲᵏⁿᵖᵗʷˣʸᶻ",
-            "@sup_apostrophe@",
-            // Missing: underbar, overbar, square, circle (watch out
-            // for the fact that some of those are part of a compound
-            // character).  Space is not missing (this is a syllable,
-            // not the whole symex).
-        )),
-        Ok(vec![Token::SymexSyllable(
+        scan_tokens_only(input),
+        Ok(vec![Token(elevate(
             Script::Super,
-            vec![
-                GlyphShape::A,
-                GlyphShape::B,
-                GlyphShape::D,
-                GlyphShape::E,
-                GlyphShape::G,
-                GlyphShape::H,
-                GlyphShape::I,
-                GlyphShape::J,
-                GlyphShape::K,
-                GlyphShape::L,
-                GlyphShape::M,
-                GlyphShape::N,
-                GlyphShape::O,
-                GlyphShape::P,
-                GlyphShape::R,
-                GlyphShape::T,
-                GlyphShape::U,
-                GlyphShape::V,
-                GlyphShape::W,
-                GlyphShape::Digit0,
-                GlyphShape::Digit1,
-                GlyphShape::Digit2,
-                GlyphShape::Digit3,
-                GlyphShape::Digit4,
-                GlyphShape::Digit5,
-                GlyphShape::Digit6,
-                GlyphShape::Digit7,
-                GlyphShape::Digit8,
-                GlyphShape::Digit9,
-                GlyphShape::Alpha,
-                GlyphShape::Beta,
-                GlyphShape::Gamma,
-                GlyphShape::Delta,
-                GlyphShape::Epsilon,
-                GlyphShape::Lambda,
-                GlyphShape::C,
-                GlyphShape::F,
-                GlyphShape::Q,
-                GlyphShape::A,
-                GlyphShape::B,
-                GlyphShape::C,
-                GlyphShape::D,
-                GlyphShape::E,
-                GlyphShape::F,
-                GlyphShape::G,
-                GlyphShape::H,
-                GlyphShape::I,
-                GlyphShape::J,
-                GlyphShape::K,
-                GlyphShape::L,
-                GlyphShape::M,
-                GlyphShape::N,
-                GlyphShape::O,
-                GlyphShape::P,
-                GlyphShape::Q,
-                GlyphShape::R,
-                GlyphShape::S,
-                GlyphShape::T,
-                GlyphShape::U,
-                GlyphShape::V,
-                GlyphShape::W,
-                GlyphShape::X,
-                GlyphShape::Y,
-                GlyphShape::Z,
-                GlyphShape::Digit0,
-                GlyphShape::Digit1,
-                GlyphShape::Digit2,
-                GlyphShape::Digit3,
-                GlyphShape::Digit4,
-                GlyphShape::Digit5,
-                GlyphShape::Digit6,
-                GlyphShape::Digit7,
-                GlyphShape::Digit8,
-                GlyphShape::Digit9,
-                GlyphShape::i,
-                GlyphShape::j,
-                GlyphShape::k,
-                GlyphShape::n,
-                GlyphShape::p,
-                GlyphShape::q,
-                GlyphShape::t,
-                GlyphShape::w,
-                GlyphShape::x,
-                GlyphShape::y,
-                GlyphShape::z,
-                GlyphShape::i,
-                GlyphShape::j,
-                GlyphShape::k,
-                GlyphShape::n,
-                GlyphShape::p,
-                GlyphShape::t,
-                GlyphShape::w,
-                GlyphShape::x,
-                GlyphShape::y,
-                GlyphShape::z,
-                GlyphShape::Apostrophe
-            ]
-        )])
+            TokenValue::SymexSyllable(expected_glyphs)
+        ))]),
     );
 }
 
@@ -1772,7 +1919,10 @@ fn test_subscript_symex_short() {
     ] {
         assert_eq!(
             scan_tokens_only(input),
-            Ok(vec![Token::SymexSyllable(Script::Sub, expected)]),
+            Ok(vec![Token(elevate(
+                Script::Sub,
+                TokenValue::SymexSyllable(expected)
+            ))]),
             "Incorrect tokenization of '{input}'"
         );
     }
@@ -1827,9 +1977,9 @@ fn test_subscript_symex_long() {
             "@sub_eps@",
             "@sub_lambda@",
         )),
-        Ok(vec![Token::SymexSyllable(
+        Ok(vec![Token(elevate(
             Script::Sub,
-            vec![
+            TokenValue::SymexSyllable(vec![
                 GlyphShape::A,
                 GlyphShape::B,
                 GlyphShape::C,
@@ -1872,33 +2022,47 @@ fn test_subscript_symex_long() {
                 GlyphShape::Delta,
                 GlyphShape::Epsilon,
                 GlyphShape::Lambda,
-            ]
-        )])
+            ])
+        ))])
     );
 }
 
 #[test]
 fn test_subscript_symex_bad() {
-    let result = scan_tokens_only("@sub_sps@");
-    dbg!(&result);
-    if let Ok(tokens) = result {
-        assert!(tokens.iter().any(is_error_token));
+    // @sps@ is not the name of any glyph, and so nor is @sub_sps@.
+    if let Ok(ref tokens) = scan_tokens_only("@sub_sps@") {
+        assert!(
+            tokens.iter().any(is_error_token),
+            "expected lexing failure, but lexing unexpectedly succeeded, yielding {tokens:?}"
+        );
+    } else {
+        // parsing failure is acceptable.
     }
 }
 
 #[test]
 fn merge_makes_bit_selector() {
-    let input = "@sub_4@@sub_dot@@sub_1@";
-    assert_eq!(input.len(), 23);
-
-    let left = Token::Digits(Script::Sub, number_with_dot("4"));
-    let right = Token::Digits(Script::Sub, number_without_dot("1"));
+    let quarter_with_dot = token_digits(Script::Sub, number_with_dot("4"));
     assert_eq!(
-        merge_tokens((left, 0..16), (right, 16..23)),
-        TokenMergeResult::Merged(
-            Token::BitPosition(Script::Sub, "4".to_string(), "1".to_string()),
-            0..23
-        )
+        quarter_with_dot,
+        Token(elevate(
+            Script::Sub,
+            TokenValue::Digits(NumericLiteral {
+                digits: "4".to_string(),
+                glyphs: vec![GlyphShape::Digit4],
+                has_trailing_dot: true
+            })
+        ))
+    );
+
+    let (bitpos, next_tok) = quarter_with_dot.push(elevate(Script::Sub, GlyphShape::Digit1));
+    assert_eq!(next_tok, None);
+    assert_eq!(
+        bitpos,
+        Token(elevate(
+            Script::Sub,
+            TokenValue::BitPosition("4".to_string(), "1".to_string())
+        ))
     );
 }
 
@@ -1907,41 +2071,47 @@ fn merge_another_dot_onto_bit_selector() {
     let input = "@sub_4@@sub_dot@@sub_1@@sub_dot@";
     assert_eq!(input.len(), 32);
 
-    let left = Token::BitPosition(Script::Sub, "4".to_string(), "1".to_string());
-    let right = Token::Dot(Script::Sub);
+    let bitpos = token_bitposition(Script::Sub, "4".to_string(), "1".to_string());
     assert_eq!(
-        merge_tokens((left, 0..23), (right, 23..32)),
-        TokenMergeResult::Merged(
-            Token::SymexSyllable(
-                Script::Sub,
-                vec![GlyphShape::Digit4, GlyphShape::Dot, GlyphShape::Digit1]
-            ),
-            0..32
-        )
-    );
-}
-
-#[test]
-fn merge_letter_onto_bit_selector() {
-    let input = "@sub_4@@sub_dot@@sub_1@@sub_C@";
-    assert_eq!(input.len(), 30);
-
-    let left = Token::BitPosition(Script::Sub, "4".to_string(), "1".to_string());
-    let right = sub_symex_syllable_token("C");
-    assert_eq!(
-        merge_tokens((left, 0..23), (right, 23..30)),
-        TokenMergeResult::Merged(
-            Token::SymexSyllable(
+        bitpos.push(elevate(Script::Sub, GlyphShape::Dot)),
+        (
+            token_symex(
                 Script::Sub,
                 vec![
                     GlyphShape::Digit4,
                     GlyphShape::Dot,
                     GlyphShape::Digit1,
-                    GlyphShape::C
+                    GlyphShape::Dot,
                 ]
             ),
-            0..30
-        )
+            None
+        ),
+    );
+}
+
+#[test]
+fn merge_letter_onto_bit_selector() {
+    let left: Token = token_bitposition(Script::Sub, "4".to_string(), "1".to_string());
+
+    // If we attempt to push a letter onto a bit selector, we instead
+    // get a symbolc expresson (which in this case would be "4.1C").
+    let actual = left.clone().push(elevate(Script::Sub, GlyphShape::C));
+    let expected = (
+        token_symex(
+            Script::Sub,
+            vec![
+                GlyphShape::Digit4,
+                GlyphShape::Dot,
+                GlyphShape::Digit1,
+                GlyphShape::C,
+            ],
+        ),
+        // The merge should succeed, so there is no second token.
+        None,
+    );
+    assert_eq!(
+        actual, expected,
+        "appending C to a bit specifier should yield a symbolic expression {expected:?} but we got {actual:?}"
     );
 }
 
@@ -2013,11 +2183,14 @@ fn test_glyph_scanning() {
 #[test]
 fn test_glyph_tokenizer_simple_multi_token() {
     let mut lex = GlyphTokenizer::new("hx");
-    assert_eq!(lex.get_next_spanned_token(), Some((Token::Hold, 0..1)));
+    assert_eq!(lex.get_next_spanned_token(), Some((HOLD_NORMAL, 0..1)));
     assert_eq!(
         lex.get_next_spanned_token(),
         Some((
-            Token::SymexSyllable(Script::Normal, vec![GlyphShape::x]),
+            Token(elevate(
+                Script::Normal,
+                TokenValue::SymexSyllable(vec![GlyphShape::x])
+            )),
             1..2
         ))
     );
@@ -2029,10 +2202,7 @@ fn test_glyph_tokenizer_glyph_names() {
     let mut lex = GlyphTokenizer::new("@sup_eps@");
     assert_eq!(
         lex.get_next_spanned_token(),
-        Some((
-            Token::SymexSyllable(Script::Super, vec![GlyphShape::Epsilon]),
-            0..9
-        ))
+        Some((token_symex(Script::Super, vec![GlyphShape::Epsilon]), 0..9))
     );
     assert_eq!(lex.get_next_spanned_token(), None);
 }
@@ -2046,7 +2216,7 @@ fn test_glyph_tokenizer_multi_glyph_token() {
     assert_eq!(
         lex.get_next_spanned_token(),
         Some((
-            Token::SymexSyllable(Script::Super, vec![GlyphShape::Epsilon, GlyphShape::W]),
+            token_symex(Script::Super, vec![GlyphShape::Epsilon, GlyphShape::W]),
             0..12
         ))
     );
@@ -2061,17 +2231,11 @@ fn test_glyph_tokenizer_script_change_breaks_tokens() {
     let mut lex = GlyphTokenizer::new("@sup_eps@W");
     assert_eq!(
         lex.get_next_spanned_token(),
-        Some((
-            Token::SymexSyllable(Script::Super, vec![GlyphShape::Epsilon]),
-            0..9
-        ))
+        Some((token_symex(Script::Super, vec![GlyphShape::Epsilon]), 0..9))
     );
     assert_eq!(
         lex.get_next_spanned_token(),
-        Some((
-            Token::SymexSyllable(Script::Normal, vec![GlyphShape::W]),
-            9..10
-        ))
+        Some((token_symex(Script::Normal, vec![GlyphShape::W]), 9..10))
     );
     assert_eq!(lex.get_next_spanned_token(), None);
 }
@@ -2084,17 +2248,11 @@ fn test_glyph_tokenizer_space_breaks_tokens() {
     let mut lex = GlyphTokenizer::new("W Q");
     assert_eq!(
         lex.get_next_spanned_token(),
-        Some((
-            Token::SymexSyllable(Script::Normal, vec![GlyphShape::W]),
-            0..1
-        ))
+        Some((token_symex(Script::Normal, vec![GlyphShape::W]), 0..1))
     );
     assert_eq!(
         lex.get_next_spanned_token(),
-        Some((
-            Token::SymexSyllable(Script::Normal, vec![GlyphShape::Q]),
-            2..3
-        ))
+        Some((token_symex(Script::Normal, vec![GlyphShape::Q]), 2..3))
     );
     assert_eq!(lex.get_next_spanned_token(), None);
 }
@@ -2104,7 +2262,7 @@ fn test_glyph_tokenizer_question_mark() {
     let mut lex = GlyphTokenizer::new("?");
     assert_eq!(
         lex.get_next_spanned_token(),
-        Some((Token::Query(Script::Normal), 0..1))
+        Some((Token(elevate(Script::Normal, TokenValue::Query)), 0..1))
     );
 }
 
@@ -2114,7 +2272,7 @@ fn test_glyph_tokenizer_square_is_permitted() {
     assert_eq!(
         lex.get_next_spanned_token(),
         Some((
-            Token::SymexSyllable(Script::Normal, vec![GlyphShape::Square, GlyphShape::Alpha]),
+            token_symex(Script::Normal, vec![GlyphShape::Square, GlyphShape::Alpha]),
             0..15
         ))
     );
@@ -2126,7 +2284,7 @@ fn test_glyph_tokenizer_circle_is_permitted() {
     assert_eq!(
         lex.get_next_spanned_token(),
         Some((
-            Token::SymexSyllable(Script::Normal, vec![GlyphShape::Circle, GlyphShape::x]),
+            token_symex(Script::Normal, vec![GlyphShape::Circle, GlyphShape::x]),
             0..9
         ))
     );
@@ -2138,7 +2296,7 @@ fn test_glyph_tokenizer_three_character_compound_characters_are_permitted() {
     assert_eq!(
         lex.get_next_spanned_token(),
         Some((
-            Token::SymexSyllable(
+            token_symex(
                 Script::Normal,
                 vec![GlyphShape::Circle, GlyphShape::Square, GlyphShape::z]
             ),

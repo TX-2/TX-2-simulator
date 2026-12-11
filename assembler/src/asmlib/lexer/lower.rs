@@ -6,7 +6,8 @@ use logos::Logos;
 
 use base::charset::Script;
 
-use super::super::glyph::Unrecognised;
+use super::super::glyph::{Unrecognised, elevate};
+use super::{TokenValue, tokvalue};
 
 /// `InnerToken` is the result of a "partial" lexer which only
 /// identifies enough tokens to determine whether we're inside an
@@ -141,7 +142,7 @@ impl<'a> LowerLexer<'a> {
                     // symbols across a space.  Per section 6-2.3 of
                     // the User Handbook, tab is not allowed inside a
                     // symex.
-                    return Lexeme::Tok(Token::Tab);
+                    return Lexeme::Tok(Token(elevate(Script::Normal, TokenValue::Tab)));
                 }
                 InnerToken::CommentStart => {
                     self.state.in_comment = true;
@@ -155,7 +156,7 @@ impl<'a> LowerLexer<'a> {
                     self.state.lbrace_count = self.state.lbrace_count.checked_add(1).expect(
                         "the number of '{' on one line should be countable without overflow",
                     );
-                    return Lexeme::Tok(Token::LeftBrace(Script::Normal));
+                    return Lexeme::Tok(tokvalue(Script::Normal, TokenValue::LeftBrace));
                 }
                 InnerToken::RightBrace => {
                     match self.state.lbrace_count.checked_sub(1) {
@@ -168,12 +169,12 @@ impl<'a> LowerLexer<'a> {
                                 // the comment text.
                                 continue;
                             }
-                            return Lexeme::Tok(Token::RightBrace(Script::Normal));
+                            return Lexeme::Tok(tokvalue(Script::Normal, TokenValue::RightBrace));
                         }
                         Some(reduced_count) => {
                             self.state.lbrace_count = reduced_count;
                             self.state.in_comment = false;
-                            return Lexeme::Tok(Token::RightBrace(Script::Normal));
+                            return Lexeme::Tok(tokvalue(Script::Normal, TokenValue::RightBrace));
                         }
                     }
                 }
@@ -181,7 +182,7 @@ impl<'a> LowerLexer<'a> {
                     self.state.lbrace_count = 0;
                     self.state.in_comment = false;
                     self.state.check_set_up_for_start_of_line();
-                    return Lexeme::Tok(Token::Newline);
+                    return Lexeme::Tok(tokvalue(Script::Normal, TokenValue::Newline));
                 }
                 InnerToken::Text => {
                     if self.state.in_comment {

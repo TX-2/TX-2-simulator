@@ -72,8 +72,8 @@ impl Error for Unrecognised {}
 /// numerical value) of that item in the TX-2 assembly language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Elevated<T> {
-    inner: T,
-    script: Script,
+    pub(crate) inner: T,
+    pub(crate) script: Script,
 }
 
 impl<T> Elevated<T> {
@@ -83,6 +83,20 @@ impl<T> Elevated<T> {
 
     pub(crate) fn get(&self) -> &T {
         &self.inner
+    }
+
+    pub(crate) fn take(self) -> (Script, T) {
+        (self.script, self.inner)
+    }
+
+    pub(crate) fn map<F, U>(self, f: F) -> Elevated<U>
+    where
+        F: Fn(T) -> U,
+    {
+        Elevated {
+            inner: f(self.inner),
+            script: self.script,
+        }
     }
 }
 
@@ -163,7 +177,7 @@ impl<T> From<(Script, T)> for Elevated<T> {
 }
 
 /// Create an instance of [`Elevated<T>`].
-pub(crate) fn elevate<T>(script: Script, inner: T) -> Elevated<T> {
+pub(crate) const fn elevate<T>(script: Script, inner: T) -> Elevated<T> {
     Elevated { inner, script }
 }
 
@@ -404,6 +418,60 @@ mod shape {
                 GlyphShape::Backspace => CarriageMovement::Left,
                 _ => CarriageMovement::Right,
             }
+        }
+
+        // Return true if the glyph shape is a symex terminator, as
+        // listed in item 8 of section 6-2.3 "RULES FOR SYMEX
+        // FORMATION" of the TX-2 Users Handbook.
+        pub(crate) fn is_symex_terminator(self) -> bool {
+            // We use the same ordering as the handbook, for
+            // convenient code review.
+            matches!(
+                self,
+                // Line 1:
+                GlyphShape::Hand|GlyphShape::Solidus|GlyphShape::Times|GlyphShape::Or|GlyphShape::And|
+                // Line 2:
+                GlyphShape::SubsetOf|GlyphShape::IdenticalTo|GlyphShape::Tilde|GlyphShape::LessThan|GlyphShape::GreaterThan|GlyphShape::Union|GlyphShape::Intersection|
+                // Line 3:
+                GlyphShape::Comma|GlyphShape::Equals|GlyphShape::Arrow|GlyphShape::Pipe|
+                // Line 4:
+                GlyphShape::Hash|GlyphShape::h|GlyphShape::Add|GlyphShape::Minus|GlyphShape::Query|
+                // Lines 5 and 6 only includes characters for which there is not a glyph.
+                // Line 7:
+                GlyphShape::LeftBrace|GlyphShape::RightBrace|GlyphShape::RightParen|GlyphShape::LeftParen|GlyphShape::DoublePipe|GlyphShape::Asterisk|GlyphShape::Sigma
+            )
+        }
+
+        /// Return true for the glyph shapes listed in section 6-4.5
+        /// "Macro Terminators" in the TX-2 Users Handbook.
+        pub(crate) fn is_macro_terminator(self) -> bool {
+            matches!(
+                self,
+                GlyphShape::Hand
+                // The printing of the second listed glyph in (my
+                // electronic copy of) the TX-2 Users Handbook is not
+                // very clear.  It could be a dot or a comma.
+                //
+                // Sketchpad seems to use comma (in the NCONGENSP
+                // macro for example), so we resolve the possible
+                // ambiguity by assuming that the illegible symbol is
+                // a Comma, not a Dot.
+                    | GlyphShape::Comma
+                    | GlyphShape::Equals
+                    | GlyphShape::Arrow
+                    | GlyphShape::Pipe
+                    | GlyphShape::SupersetOf
+                    | GlyphShape::IdenticalTo
+                    | GlyphShape::Tilde
+                    | GlyphShape::LessThan
+                    | GlyphShape::GreaterThan
+                    | GlyphShape::Intersection
+                    | GlyphShape::Union
+                    | GlyphShape::Solidus
+                    | GlyphShape::Times
+                    | GlyphShape::Or
+                    | GlyphShape::And
+            )
         }
     }
 }
@@ -2042,7 +2110,7 @@ const ALL_GLYPHS: &[Glyph] = &[
     Glyph {
         shape: GlyphShape::Intersection,
         name: "intersection",
-        normal: Some('\u{2229}'),
+        normal: Some('\u{2229}'), // ∩
         subscript: None,
         superscript: None,
         ..GDEF
