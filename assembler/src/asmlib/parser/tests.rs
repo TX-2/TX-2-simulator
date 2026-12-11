@@ -2650,11 +2650,7 @@ fn test_bit_designator_example_from_handbook() {
     let span = span(0..4);
     assert_eq!(
         make_bit_designator_literal(Script::Normal, 2, 10, span),
-        BitDesignatorValidation::Suspect(
-            2_u8,
-            10_u8,
-            LiteralValue::from((span, Script::Normal, u36!(0o52)))
-        )
+        LiteralValue::from((span, Script::Normal, u36!(0o52)))
     );
 }
 
@@ -2673,27 +2669,20 @@ fn test_make_bit_designator_literal() {
                 }
                 let what = makename(q, bit);
                 let span: Span = span(0..what.len());
-                match make_bit_designator_literal(script, q, bit, span) {
-                    BitDesignatorValidation::Good(literal) => {
-                        dbg!(&literal);
-                        let n = literal.unshifted_value();
-                        assert_eq!(
-                            (n & (!MASK)),
-                            0,
-                            "bit designator {what} produced output {n:o} but that has bits set outside the allowed mask {MASK:o}"
-                        );
-                        if let Some((prevq, prevb)) = seen.insert(n, (q, bit)) {
-                            panic!(
-                                "two distinct bit designators both evaluate to {n}: {what} and {}",
-                                makename(prevq, prevb)
-                            );
-                        }
-                        assert_eq!(literal.span(), span);
-                    }
-                    do_not_like @ BitDesignatorValidation::Suspect(..) => {
-                        panic!("unexpectedly suspect bit designator {what}: {do_not_like:?}");
-                    }
+                let literal = make_bit_designator_literal(script, q, bit, span);
+                let n = literal.unshifted_value();
+                assert_eq!(
+                    (n & (!MASK)),
+                    0,
+                    "bit designator {what} produced output {n:o} but that has bits set outside the allowed mask {MASK:o}"
+                );
+                if let Some((prevq, prevb)) = seen.insert(n, (q, bit)) {
+                    panic!(
+                        "two distinct bit designators both evaluate to {n}: {what} and {}",
+                        makename(prevq, prevb)
+                    );
                 }
+                assert_eq!(literal.span(), span);
             }
         }
         assert_eq!(seen.len(), 4 * 9 + 1);

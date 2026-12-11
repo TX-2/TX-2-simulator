@@ -1101,6 +1101,15 @@ fn test_undefined_symbol_in_calculation() {
 }
 
 #[test]
+fn test_bit_positions_can_occur_in_normal_script() {
+    // This example is taken from section 6-2.4 "NUMERICAL FORMAT -
+    // USE OF COMMAS" of the TX-2 Users Handbook.
+    let input = "2.10\n"; // 2.10 is (binary) 0b010_1010.
+    let program = assemble_source(input, Default::default()).expect("program is valid");
+    assert_eq!(program.chunks[0].words[0], u36!(0o052));
+}
+
+#[test]
 fn test_symbol_definition_loop_detection() {
     use super::super::source::WithLocation;
     use super::super::types::AssemblerFailure;

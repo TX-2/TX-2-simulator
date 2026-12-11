@@ -18,7 +18,7 @@ mod tests;
 use chumsky::error::Rich;
 use chumsky::extension::v1::Ext;
 use chumsky::extra::{Full, ParserExtra};
-use chumsky::input::{Emitter, MapExtra, Stream, ValueInput};
+use chumsky::input::{Stream, ValueInput};
 
 use chumsky::Boxed;
 use chumsky::Parser;
@@ -66,18 +66,12 @@ where
     .or_not()
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
-enum BitDesignatorValidation {
-    Good(LiteralValue),
-    Suspect(u8, u8, LiteralValue),
-}
-
 fn make_bit_designator_literal(
     script: Script,
     quarter: u8,
     bitnum: u8,
     span: Span,
-) -> BitDesignatorValidation {
+) -> LiteralValue {
     fn build(q: u64, b: u64) -> Unsigned36Bit {
         // When used as a subscript, the quarter number goes into bits
         // 3.6-3.5 (bits 23,22).  The bit number goes into bits
@@ -92,13 +86,7 @@ fn make_bit_designator_literal(
     // chapter 3 of the Users Handbook which explains what the machine
     // does with invalid bit designators.  See also the example in the
     // table in section 6-2.4 of the Users Handbook.
-    //
-    // So we arrange to issue a warning message for this case.
-    let value = LiteralValue::from((span, script, build(quarter.into(), bitnum.into())));
-    match (quarter, bitnum) {
-        (1..=4, 1..=9) | (4, 10) => BitDesignatorValidation::Good(value),
-        _ => BitDesignatorValidation::Suspect(quarter, bitnum, value),
-    }
+    LiteralValue::from((span, script, build(quarter.into(), bitnum.into())))
 }
 
 // Abbreviations for types that would otherwise be cumbersome.
@@ -107,31 +95,7 @@ pub(crate) type MyError<'a, I> = <chumsky::extra::Full<
     State<'a>,
     (),
 > as ParserExtra<'a, I>>::Error;
-type MyEmitter<'a, I> = Emitter<MyError<'a, I>>;
 type MyErrorVec<'src> = Vec<chumsky::error::Rich<'src, lexer::Token>>;
-
-fn warn_bad_bitpos<'src, I>(
-    validated: BitDesignatorValidation,
-    extra: &mut MapExtra<'src, '_, I, ExtraWithoutContext<'src>>,
-    emitter: &mut MyEmitter<'src, I>,
-) -> LiteralValue
-where
-    I: Input<'src, Token = Tok, Span = Span> + ValueInput<'src>,
-{
-    match validated {
-        // This is a warning message only, because it's
-        // allowed to specify a nonexistent bit position (see
-        // description of SKM instruction).
-        BitDesignatorValidation::Suspect(q, b, literal) => {
-            emitter.emit(Rich::custom(
-                extra.span(),
-                format!("bit position {q}\u{00B7}{b} does not exist"),
-            ));
-            literal
-        }
-        BitDesignatorValidation::Good(literal) => literal,
-    }
-}
 
 fn bit_selector<'a, I>(
     script_required: Script,
@@ -146,8 +110,10 @@ where
         }) if script == script_required => (quarter, bits)
     }
     .try_map_with(move |(quarter, bit), extra| {
-        // Bit designators are always in decimal.  They end up in the "j bits" of the instruction word (bits 3.6 to 3.1).
-        // This is described in the Users Handbook on page 3-34 (in the description of the SKM instruction)
+        // Bit designators are always in decimal.  They end up in the
+        // "j bits" of the instruction word (bits 3.6 to 3.1).  This
+        // is described in the Users Handbook on page 3-34 (in the
+        // description of the SKM instruction)
         match quarter.as_str().parse::<u8>() {
             Err(_) => Err(Rich::custom(
                 extra.span(),
@@ -167,7 +133,6 @@ where
             },
         }
     })
-    .validate(warn_bad_bitpos)
 }
 
 fn literal<'a, I>(
