@@ -171,6 +171,10 @@ impl ExplicitSymbolTable {
             Err(_) => Ok(()), // errors was empty
         }
     }
+
+    pub(crate) fn symbol_names(&self) -> impl Iterator<Item = &SymbolName> {
+        self.definitions.keys()
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

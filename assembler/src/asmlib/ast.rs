@@ -2094,9 +2094,16 @@ impl InstructionSequence {
                 );
             }
 
-            if self.local_symbols.is_some() {
+            if let Some(local_symbols) = self.local_symbols.as_ref()
+                && !local_symbols.is_empty()
+            {
+                let symbol_names: Vec<String> = local_symbols
+                    .symbol_names()
+                    .map(std::string::ToString::to_string)
+                    .collect();
                 unimplemented!(
-                    "InstructionSequence::build_binary_block: evaluation with local symbol tables is not yet implemented"
+                    "InstructionSequence::build_binary_block: evaluation with a non-empty local symbol table is not yet implemented; local symbols are {}",
+                    symbol_names.join(", ")
                 );
             }
             let mut ctx = EvaluationContext {
