@@ -9,6 +9,14 @@
 //! is detected.  In other words, this is analogous to rewinding to the
 //! beginning-of-file in preparation for reading the file.
 //!
+//! Tape movement has a finite speed in both directions, so rewinding
+//! takes time even though no data is read.  The TX-2 Users Handbook
+//! (Nov 1963), "Photoelectric Paper Tape Reader" (No. 52 PETR), gives
+//! about 400 lines/sec for the capstan-driven bin direction (page 2
+//! of 2, PDF page 106) and 400-2500 lines/sec for the reeler-driven
+//! reel (reading) direction (page 1 of 2, PDF page 105).  We simulate
+//! both directions at 400 lines/sec.
+//!
 //! The reader can read both strip tape and reel tape, and does so at
 //! different speeds (because of the different levels of rubustness of
 //! the two types of tape), but we operate as if all tapes are read
@@ -54,12 +62,12 @@ impl Display for Activity {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 enum Direction {
-    // Capstan drive is running in the bin direction (as in
+    // The internal capstan is moving the tape into the bin (as in
     // immediately after IOS 30104, before END MARK has been read).
     Bin,
 
-    // Capstan drive is running in the reel direction (as in after IOS
-    // 30104, after END MARK has been read).
+    // The reeler is pulling the tape in the reel direction so that it
+    // can be read (as in after IOS 30104, after END MARK has been read).
     Reel,
 }
 
@@ -73,21 +81,27 @@ impl Display for Direction {
 }
 
 fn next_line_time(direction: Direction, system_time: &Duration) -> Duration {
-    // The reader reads at between 400 and 2500 lines per second.
+    // The TX-2 Users Handbook (Nov 1963), "Photoelectric Paper Tape
+    // Reader" (No. 52 PETR), says that the capstan moves tape into the
+    // bin at about 400 lines/sec, without reading it (page 2 of 2, PDF
+    // page 106, "Bin Pushbutton").  So a line passes every
+    // 1_000_000 / 400 = 2500 microseconds.
     //
-    // We don't want to avoidably generate missing data alarms, so
-    // for now, we simulate data reading at the slowest speed and
-    // non-reading tape movements at the highest speed.
+    // In the reel direction the tape is pulled by the reeler and read.
+    // The handbook gives 400-2500 lines/sec for this (page 1 of 2, PDF
+    // page 105), the speed varying with the amount of tape already on
+    // the reel; page 2 of 2 describes "Reel" as "Up to 2000 lines per
+    // sec.  Drive provided by the reeler."  We don't want to avoidably
+    // generate missing data alarms, so we simulate the slowest reading
+    // speed, 400 lines/sec, or 2500 microseconds per line.
     *system_time
         + match direction {
             Direction::Bin => {
-                // At 2500 lines per second, the interval between
-                // lines is 1s / 2500 = 400 microseconds.
-                Duration::from_micros(400)
+                // 400 lines/sec via the internal capstan.
+                Duration::from_micros(2500)
             }
             Direction::Reel => {
-                // At 400 lines per second, the interval between lines
-                // is 1s / 400 = 2500 microseconds.
+                // 400 lines/sec via the reeler, the slowest reading speed.
                 Duration::from_micros(2500)
             }
         }
@@ -363,6 +377,19 @@ impl Unit for Petr {
         } else {
             Direction::Reel
         };
+        // Connecting in the bin direction starts a rewind.  The
+        // handbook's IOS 30104/30106 description (page 1 of 2, PDF
+        // page 105) says the capstan stops when END MARK is detected and
+        // the reeler starts reading the tape.  Every line on the mounted
+        // tape must pass back under the detector before that happens.
+        // One line passes per `next_line_time` interval when the motor is
+        // running, so without counting them here the END MARK would be
+        // reached immediately (issue #145).
+        self.rewind_line_counter = if self.direction == Direction::Bin {
+            self.tape_data.len()
+        } else {
+            0
+        };
         self.activity = if mode & 0o100 != 0 {
             self.time_of_next_read = Some(next_line_time(self.direction, system_time));
             Activity::Started
@@ -442,6 +469,12 @@ impl Unit for Petr {
     ) -> Result<InputFlagRaised, InputEventError> {
         if let InputEvent::PetrMountPaperTape { data } = event {
             event!(Level::DEBUG, "Mounting a tape ({} bytes)", data.len());
+            // If the motor is in the bin direction, the newly mounted
+            // tape has to be rewound in full before reading can begin.
+            // A tape mounted while reading is in progress is unaffected.
+            if self.direction == Direction::Bin {
+                self.rewind_line_counter = data.len();
+            }
             self.tape_data = data;
             // The input flag is raised only when input is actually
             // available.  That is, when a line passes under the
@@ -498,5 +531,133 @@ impl Unit for Petr {
             Ok(result)
         };
         build().expect("write! calls on a String should always succeed")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // TX-2 Users Handbook (Nov 1963), "Photoelectric Paper Tape Reader"
+    // (No. 52 PETR):
+    // - page 2 of 2 (PDF page 106): the internal capstan moves tape into
+    //   the bin at about 400 lines/sec (the tape is not read);
+    // - page 1 of 2 (PDF page 105): reading in the reel direction runs at
+    //   400-2500 lines/sec.  Page 2 of 2 says "Up to 2000 lines per sec"
+    //   for "Reel".  We simulate the slowest reading speed, 400 lines/sec.
+    const REWIND_LINE_TIME: Duration = Duration::from_micros(2500);
+    const READ_LINE_TIME: Duration = Duration::from_micros(2500);
+
+    fn ctx(at: Duration) -> Context {
+        Context {
+            simulated_time: at,
+            real_elapsed_time: at,
+        }
+    }
+
+    fn mount(petr: &mut Petr, lines: usize) {
+        let data: Vec<u8> = (0..lines).map(|i| (i & 0o77) as u8).collect();
+        let raised = petr.on_input_event(
+            &ctx(Duration::ZERO),
+            InputEvent::PetrMountPaperTape { data },
+        );
+        assert!(matches!(raised, Ok(InputFlagRaised::No)));
+    }
+
+    #[test]
+    fn petr_rewind_moves_one_line_per_interval_until_end_mark() {
+        const LINES: usize = 4;
+        let mut petr = Petr::new();
+        mount(&mut petr, LINES);
+        petr.connect(&ctx(Duration::ZERO), Unsigned12Bit::from(0o104_u8));
+
+        let mut now = Duration::ZERO;
+        for rewound in 1..LINES {
+            now += REWIND_LINE_TIME;
+            let status = petr.poll(&ctx(now));
+            assert_eq!(
+                petr.direction,
+                Direction::Bin,
+                "rewind finished after only {rewound} of {LINES} lines"
+            );
+            assert_eq!(
+                status.poll_after,
+                now + REWIND_LINE_TIME,
+                "the next line should pass after one rewind interval"
+            );
+            assert!(!status.buffer_available_to_cpu);
+        }
+
+        now += REWIND_LINE_TIME;
+        let end_mark_at = now;
+        let status = petr.poll(&ctx(end_mark_at));
+        assert_eq!(
+            petr.direction,
+            Direction::Reel,
+            "the motor should reverse at the END MARK after {LINES} lines"
+        );
+        assert_eq!(status.poll_after, end_mark_at + READ_LINE_TIME);
+        assert!(!status.buffer_available_to_cpu);
+
+        let first_read_at = end_mark_at + READ_LINE_TIME;
+        let status = petr.poll(&ctx(first_read_at));
+        assert!(
+            status.buffer_available_to_cpu,
+            "the first line should be readable one read interval after reversal"
+        );
+        assert_eq!(status.poll_after, first_read_at + READ_LINE_TIME);
+        assert_eq!(petr.tape_pos, 1);
+    }
+
+    #[test]
+    fn petr_rewind_runs_at_400_lines_per_second() {
+        assert_eq!(
+            next_line_time(Direction::Bin, &Duration::ZERO),
+            REWIND_LINE_TIME
+        );
+        assert_eq!(
+            next_line_time(Direction::Reel, &Duration::ZERO),
+            READ_LINE_TIME
+        );
+        let mut petr = Petr::new();
+        mount(&mut petr, 1);
+        petr.connect(&ctx(Duration::ZERO), Unsigned12Bit::from(0o104_u8));
+        assert_eq!(petr.activity, Activity::Started);
+        assert_eq!(petr.direction, Direction::Bin);
+        assert_eq!(petr.time_of_next_read, Some(REWIND_LINE_TIME));
+    }
+
+    #[test]
+    fn petr_tape_mounted_during_rewind_is_rewound_in_full() {
+        let mut petr = Petr::new();
+        petr.connect(&ctx(Duration::ZERO), Unsigned12Bit::from(0o104_u8));
+        mount(&mut petr, 2);
+
+        let status = petr.poll(&ctx(REWIND_LINE_TIME));
+        assert_eq!(petr.direction, Direction::Bin);
+        assert_eq!(status.poll_after, 2 * REWIND_LINE_TIME);
+
+        let status = petr.poll(&ctx(2 * REWIND_LINE_TIME));
+        assert_eq!(petr.direction, Direction::Reel);
+        assert_eq!(status.poll_after, 2 * REWIND_LINE_TIME + READ_LINE_TIME);
+        assert!(!status.buffer_available_to_cpu);
+    }
+
+    #[test]
+    fn petr_forward_read_timing_is_unchanged() {
+        let mut petr = Petr::new();
+        mount(&mut petr, 2);
+        petr.connect(&ctx(Duration::ZERO), Unsigned12Bit::from(0o100_u8));
+        assert_eq!(petr.direction, Direction::Reel);
+        assert_eq!(petr.time_of_next_read, Some(READ_LINE_TIME));
+
+        let status = petr.poll(&ctx(READ_LINE_TIME));
+        assert!(status.buffer_available_to_cpu);
+        assert_eq!(petr.tape_pos, 1);
+        assert_eq!(status.poll_after, 2 * READ_LINE_TIME);
+
+        let status = petr.poll(&ctx(2 * READ_LINE_TIME));
+        assert_eq!(petr.tape_pos, 2);
+        assert_eq!(status.poll_after, 3 * READ_LINE_TIME);
     }
 }
