@@ -279,11 +279,20 @@ impl ControlUnit {
             } else {
                 MetaBitChange::None
             };
-            // There are no sequence numbers below 0o40, besides 0.
-            if matches!(u8::from(unit), 0 | 0o75 | 0o76) {
-                // Non-INOUT sequences just cycle the target location;
-                // see section 4-1 (page 4-3) of the Users Handbook;
-                // also pages 4-2 and 4-9).
+            // A TSD on sequence 0, 76, or 77, or on any sequence which
+            // has no INOUT unit, cycles the target word left by one
+            // bit.  Sequence 75 (Miscellaneous Outputs) is the
+            // exception: it has no INOUT unit, but its TSD does not
+            // cycle.  See section 4-3.7 (page 4-9) of the Users
+            // Handbook.
+            let cycles_word: bool = match u8::from(unit) {
+                0 | 0o76 | 0o77 => true,
+                0o75 => false,
+                _ => devices.get(&unit).is_none(),
+            };
+            if cycles_word {
+                // The cycle is a full 36-bit operation; section 4-3.7
+                // of the Users Handbook describes it.
                 match mem.cycle_full_word_for_tsd(ctx, &target) {
                     Ok(extra_bits) => Ok(TransferOutcome::Success {
                         metabit_was_set: extra_bits.meta,
@@ -316,8 +325,20 @@ impl ControlUnit {
                 devices.mark_device_changed(unit);
                 match devices.get_mut(&unit) {
                     None => {
-                        event!(Level::WARN, "TSD on unknown unit {:o}", unit);
-                        Ok(TransferOutcome::DismissAndWait)
+                        // Sequence 75 is the only sequence which has no
+                        // INOUT unit but does not cycle the word.  It
+                        // still dismisses when the TSD completes (unless
+                        // held), like any other successful TSD.
+                        debug_assert_eq!(u8::from(unit), 0o75);
+                        event!(
+                            Level::DEBUG,
+                            "TSD on sequence {:o}: no INOUT unit, so the word is not cycled",
+                            unit
+                        );
+                        Ok(TransferOutcome::Success {
+                            metabit_was_set: false,
+                            output: None,
+                        })
                     }
                     Some(device) => {
                         let is_input_unit = device.is_input_unit;
@@ -457,9 +478,20 @@ impl ControlUnit {
                 if metabit_was_set && self.trap.trap_on_operand() {
                     self.raise_trap();
                 }
+                // A successful TSD has a built-in DISMISS which is
+                // effective unless the hold bit is set.  This differs
+                // from the dismiss-and-wait which occurs when the unit
+                // buffer is busy.  See section 4-3.7 (page 4-9) of the
+                // Users Handbook.
+                self.dismiss_unless_held("TSD completed");
                 Ok(OpcodeResult {
                     program_counter_change: None,
-                    poll_order_change: self.regs.k,
+                    // Only a TSD which used an INOUT unit has anything
+                    // to poll.  Sequences with no attached unit (such as
+                    // STARTOVER, index-register sequences, 0o76, 0o77
+                    // and hardware sequences with no device) have no
+                    // poll queue entry.
+                    poll_order_change: self.regs.k.filter(|seq| devices.get(seq).is_some()),
                     output,
                 })
             }
@@ -481,5 +513,335 @@ impl ControlUnit {
             }
             Err(e) => Err(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::time::Duration;
+
+    use base::instruction::Opcode;
+    use base::prelude::*;
+
+    use super::super::super::control::{ConfigurationMemorySetup, RunMode, UpdateE};
+    use super::super::super::diagnostics::CurrentInstructionDiagnostics;
+    use super::super::super::io::{UnitStatus, UnitType, set_up_peripherals};
+    use super::*;
+
+    const COMPLAIN: &str = "failed to set up TSD test data";
+    const INSTRUCTION_ADDRESS: u32 = 0o1000;
+    const NEXT_INSTRUCTION_ADDRESS: u32 = 0o1001;
+    const TARGET_ADDRESS: u32 = 0o2000;
+
+    fn make_ctx() -> Context {
+        Context {
+            simulated_time: Duration::new(42, 42),
+            real_elapsed_time: Duration::new(7, 12),
+        }
+    }
+
+    fn instruction_address() -> Address {
+        Address::from(u18!(INSTRUCTION_ADDRESS))
+    }
+
+    fn next_instruction_address() -> Address {
+        Address::from(u18!(NEXT_INSTRUCTION_ADDRESS))
+    }
+
+    fn target_address() -> Address {
+        Address::from(u18!(TARGET_ADDRESS))
+    }
+
+    /// A minimal output unit, so that tests can exercise a connected
+    /// INOUT unit without depending on the timing of a real device.
+    struct FakeOutputUnit;
+
+    impl Unit for FakeOutputUnit {
+        fn poll(&mut self, _ctx: &Context) -> UnitStatus {
+            UnitStatus {
+                special: Unsigned12Bit::ZERO,
+                change_flag: None,
+                buffer_available_to_cpu: true,
+                inability: false,
+                missed_data: false,
+                mode: Unsigned12Bit::ZERO,
+                poll_after: Duration::from_secs(1),
+                is_input_unit: false,
+            }
+        }
+
+        fn text_info(&self, _ctx: &Context) -> String {
+            "test output unit".to_string()
+        }
+
+        fn connect(&mut self, _ctx: &Context, _mode: Unsigned12Bit) {}
+
+        fn disconnect(&mut self, _ctx: &Context) {}
+
+        fn transfer_mode(&self) -> TransferMode {
+            TransferMode::Exchange
+        }
+
+        fn read(
+            &mut self,
+            _ctx: &Context,
+            _diagnostics: &CurrentInstructionDiagnostics,
+        ) -> Result<MaskedWord, TransferFailed> {
+            unreachable!("this unit is an output unit")
+        }
+
+        fn write(
+            &mut self,
+            _ctx: &Context,
+            _source: Unsigned36Bit,
+            _diagnostics: &CurrentInstructionDiagnostics,
+        ) -> Result<Option<OutputEvent>, TransferFailed> {
+            Ok(None)
+        }
+
+        fn name(&self) -> String {
+            "test output unit".to_string()
+        }
+
+        fn on_input_event(
+            &mut self,
+            _ctx: &Context,
+            _event: InputEvent,
+        ) -> Result<InputFlagRaised, InputEventError> {
+            Err(InputEventError::InputEventNotValidForDevice)
+        }
+    }
+
+    /// Build a machine with a TSD instruction at `INSTRUCTION_ADDRESS`
+    /// in the given sequence, a target word at `TARGET_ADDRESS`, and
+    /// no attached devices.  The given sequence is the only raised flag.
+    fn setup(
+        ctx: &Context,
+        sequence: SequenceNumber,
+        held: bool,
+        initial_word: Unsigned36Bit,
+    ) -> (ControlUnit, MemoryUnit, DeviceManager) {
+        let mut control = ControlUnit::new(
+            PanicOnUnmaskedAlarm::Yes,
+            ConfigurationMemorySetup::StandardForTestingOnly,
+        );
+        let mut mem = MemoryUnit::new(
+            ctx,
+            &MemoryConfiguration {
+                with_u_memory: false,
+            },
+        );
+        control.regs.p = instruction_address();
+        control.regs.k = Some(sequence);
+        control.regs.flags.lower_all();
+        control.regs.flags.raise(&sequence);
+        let instruction = SymbolicInstruction {
+            held,
+            configuration: Unsigned5Bit::ZERO,
+            opcode: Opcode::Tsd,
+            index: u6!(0),
+            operand_address: OperandAddress::direct(target_address()),
+        };
+        control
+            .memory_store_without_exchange(
+                ctx,
+                &mut mem,
+                &instruction_address(),
+                &Instruction::from(&instruction).bits(),
+                &UpdateE::No,
+                &MetaBitChange::None,
+            )
+            .expect(COMPLAIN);
+        control
+            .memory_store_without_exchange(
+                ctx,
+                &mut mem,
+                &target_address(),
+                &initial_word,
+                &UpdateE::No,
+                &MetaBitChange::None,
+            )
+            .expect(COMPLAIN);
+        (control, mem, DeviceManager::new())
+    }
+
+    fn execute_tsd(
+        ctx: &Context,
+        control: &mut ControlUnit,
+        devices: &mut DeviceManager,
+        mem: &mut MemoryUnit,
+    ) -> RunMode {
+        let mut poll_order_change: Option<SequenceNumber> = None;
+        match control.execute_instruction(ctx, devices, mem, &mut poll_order_change) {
+            Ok((_elapsed, run_mode, _output)) => run_mode,
+            Err((alarm, address)) => panic!("TSD raised alarm {alarm} at address {address:o}"),
+        }
+    }
+
+    fn word_at(ctx: &Context, mem: &mut MemoryUnit, address: Address) -> Unsigned36Bit {
+        mem.fetch(ctx, &address, &MetaBitChange::None)
+            .expect(COMPLAIN)
+            .0
+    }
+
+    // TSD on sequences 1..=0o40 has no INOUT unit.  Section 4-3.7 of
+    // the Users Handbook (page 4-9) says that for sequences with no
+    // INOUT unit, TSD cycles the word left once and dismisses unless
+    // held.  Sequence 0o50 is a hardware sequence with no attached unit
+    // in this test.
+    #[test]
+    fn test_tsd_on_sequence_without_inout_unit_cycles_word() {
+        let ctx = make_ctx();
+        let initial = u36!(0o400_000_000_003);
+        let expected = u36!(0o000_000_000_007);
+        for sequence in [u6!(0o1), u6!(0o50)] {
+            let (mut control, mut mem, mut devices) = setup(&ctx, sequence, false, initial);
+            let run_mode = execute_tsd(&ctx, &mut control, &mut devices, &mut mem);
+            assert_eq!(
+                word_at(&ctx, &mut mem, target_address()),
+                expected,
+                "sequence {sequence:o} should cycle the word"
+            );
+            assert!(
+                !control.current_flag_state(&sequence),
+                "sequence {sequence:o} should have been dismissed"
+            );
+            assert_eq!(run_mode, RunMode::InLimbo);
+            assert_eq!(control.regs.p, next_instruction_address());
+        }
+    }
+
+    #[test]
+    fn test_tsd_on_sequence_without_inout_unit_respects_hold() {
+        let ctx = make_ctx();
+        let sequence = u6!(0o50);
+        let initial = u36!(0o400_000_000_003);
+        let expected = u36!(0o000_000_000_007);
+        let (mut control, mut mem, mut devices) = setup(&ctx, sequence, true, initial);
+        let run_mode = execute_tsd(&ctx, &mut control, &mut devices, &mut mem);
+        assert_eq!(word_at(&ctx, &mut mem, target_address()), expected);
+        assert!(
+            control.current_flag_state(&sequence),
+            "a held TSD should not dismiss its sequence"
+        );
+        assert_eq!(run_mode, RunMode::Running);
+    }
+
+    // The Users Handbook, section 4-3.7 (page 4-9), says that for
+    // sequence 75 (Miscellaneous Outputs) TSD does not cycle the word,
+    // but still dismisses if it is not held.
+    #[test]
+    fn test_tsd_on_sequence_75_does_not_cycle_but_dismisses() {
+        let ctx = make_ctx();
+        let sequence = u6!(0o75);
+        let initial = u36!(0o123_456_701_234);
+        let (mut control, mut mem, mut devices) = setup(&ctx, sequence, false, initial);
+        let run_mode = execute_tsd(&ctx, &mut control, &mut devices, &mut mem);
+        assert_eq!(
+            word_at(&ctx, &mut mem, target_address()),
+            initial,
+            "TSD on sequence 75 must not cycle the word"
+        );
+        assert!(
+            !control.current_flag_state(&sequence),
+            "an unheld TSD on sequence 75 must dismiss"
+        );
+        assert_eq!(run_mode, RunMode::InLimbo);
+        assert_eq!(control.regs.p, next_instruction_address());
+    }
+
+    #[test]
+    fn test_tsd_on_sequence_75_respects_hold() {
+        let ctx = make_ctx();
+        let sequence = u6!(0o75);
+        let initial = u36!(0o123_456_701_234);
+        let (mut control, mut mem, mut devices) = setup(&ctx, sequence, true, initial);
+        let run_mode = execute_tsd(&ctx, &mut control, &mut devices, &mut mem);
+        assert_eq!(word_at(&ctx, &mut mem, target_address()), initial);
+        assert!(control.current_flag_state(&sequence));
+        assert_eq!(run_mode, RunMode::Running);
+        assert_eq!(control.regs.p, next_instruction_address());
+    }
+
+    // Sequences 0o76 and 0o77 are the software units.  Section 4-3.7
+    // (page 4-9) says that TSD cycles the word for these sequences.
+    #[test]
+    fn test_tsd_on_software_sequence_cycles_word() {
+        let ctx = make_ctx();
+        let initial = u36!(0o400_000_000_003);
+        let expected = u36!(0o000_000_000_007);
+        for sequence in [u6!(0o76), u6!(0o77)] {
+            let (mut control, mut mem, mut devices) = setup(&ctx, sequence, false, initial);
+            let run_mode = execute_tsd(&ctx, &mut control, &mut devices, &mut mem);
+            assert_eq!(
+                word_at(&ctx, &mut mem, target_address()),
+                expected,
+                "software sequence {sequence:o} should cycle the word"
+            );
+            assert!(!control.current_flag_state(&sequence));
+            assert_eq!(run_mode, RunMode::InLimbo);
+        }
+    }
+
+    // An INOUT unit which is attached but not connected is busy.  TSD
+    // performs dismiss-and-wait regardless of the hold bit, and does
+    // not advance P or cycle the word (Users Handbook, section 4-3.7,
+    // page 4-9).
+    #[test]
+    fn test_tsd_on_unconnected_unit_dismisses_and_waits_even_when_held() {
+        let ctx = make_ctx();
+        let sequence = u6!(0o52); // PETR
+        let initial = u36!(0o123_456_701_234);
+        let (mut control, mut mem, mut devices) = setup(&ctx, sequence, true, initial);
+        set_up_peripherals(&ctx, &mut devices);
+        assert!(
+            devices.get(&sequence).is_some(),
+            "the PETR should be attached for this test"
+        );
+        let run_mode = execute_tsd(&ctx, &mut control, &mut devices, &mut mem);
+        assert_eq!(
+            word_at(&ctx, &mut mem, target_address()),
+            initial,
+            "a busy unit must prevent the word from being cycled"
+        );
+        assert!(
+            !control.current_flag_state(&sequence),
+            "dismiss-and-wait must dismiss even when the TSD is held"
+        );
+        assert_eq!(
+            control.regs.p,
+            instruction_address(),
+            "dismiss-and-wait must not advance P"
+        );
+        assert_eq!(run_mode, RunMode::InLimbo);
+    }
+
+    // A connected output unit performs the transfer, completes
+    // normally, advances P, and then dismisses unless held.
+    #[test]
+    fn test_tsd_on_connected_unit_does_not_cycle_and_dismisses() {
+        let ctx = make_ctx();
+        let sequence = u6!(0o50);
+        let initial = u36!(0o123_456_701_234);
+        let (mut control, mut mem, mut devices) = setup(&ctx, sequence, false, initial);
+        devices.attach(
+            &ctx,
+            UnitType::Hardware(sequence),
+            false,
+            Box::new(FakeOutputUnit),
+        );
+        devices
+            .get_mut(&sequence)
+            .expect("the fake output unit should be attached")
+            .connected = true;
+        let run_mode = execute_tsd(&ctx, &mut control, &mut devices, &mut mem);
+        assert_eq!(
+            word_at(&ctx, &mut mem, target_address()),
+            initial,
+            "an output TSD must not cycle the target word"
+        );
+        assert!(!control.current_flag_state(&sequence));
+        assert_eq!(run_mode, RunMode::InLimbo);
+        assert_eq!(control.regs.p, next_instruction_address());
     }
 }
